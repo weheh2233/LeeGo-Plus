@@ -174,28 +174,72 @@ export default function ChatPage() {
 
       if (reader) {
         let fullContent = '';
+        let buffer = '';
+        
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
 
+          // 解码数据块
           const chunk = decoder.decode(value, { stream: true });
-          fullContent += chunk;
-
-          // 实时更新消息内容
-          setConversations(prev => prev.map(conv => {
-            if (conv.id === currentConvId) {
-              return {
-                ...conv,
-                messages: conv.messages.map(msg => {
-                  if (msg.id === aiMessageId) {
-                    return { ...msg, content: fullContent };
+          buffer += chunk;
+          
+          // 按行分割处理SSE格式
+          const lines = buffer.split('\n');
+          // 保留最后一个可能不完整的行
+          buffer = lines.pop() || '';
+          
+          for (const line of lines) {
+            const trimmedLine = line.trim();
+            // 处理SSE格式的 data: 前缀
+            if (trimmedLine.startsWith('data:')) {
+              const data = trimmedLine.substring(5).trim();
+              if (data) {
+                fullContent += data;
+                
+                // 实时更新消息内容
+                setConversations(prev => prev.map(conv => {
+                  if (conv.id === currentConvId) {
+                    return {
+                      ...conv,
+                      messages: conv.messages.map(msg => {
+                        if (msg.id === aiMessageId) {
+                          return { ...msg, content: fullContent };
+                        }
+                        return msg;
+                      }),
+                    };
                   }
-                  return msg;
-                }),
-              };
+                  return conv;
+                }));
+              }
             }
-            return conv;
-          }));
+          }
+        }
+        
+        // 处理缓冲区中剩余的数据
+        if (buffer.trim()) {
+          const trimmedLine = buffer.trim();
+          if (trimmedLine.startsWith('data:')) {
+            const data = trimmedLine.substring(5).trim();
+            if (data) {
+              fullContent += data;
+              setConversations(prev => prev.map(conv => {
+                if (conv.id === currentConvId) {
+                  return {
+                    ...conv,
+                    messages: conv.messages.map(msg => {
+                      if (msg.id === aiMessageId) {
+                        return { ...msg, content: fullContent };
+                      }
+                      return msg;
+                    }),
+                  };
+                }
+                return conv;
+              }));
+            }
+          }
         }
       }
 
@@ -282,12 +326,12 @@ export default function ChatPage() {
                   >
                     <MessageCircle className="w-4 h-4 flex-shrink-0" />
                     <span className="flex-1 truncate text-sm">{conv.title}</span>
-                    <button
+                    <div
                       onClick={(e) => deleteConversation(conv.id, e)}
-                      className="opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-200 rounded transition-opacity"
+                      className="opacity-0 group-hover:opacity-100 p-1 hover:bg-slate-200 rounded transition-opacity cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    </div>
                   </button>
                 ))}
               </div>

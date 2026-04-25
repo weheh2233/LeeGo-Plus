@@ -23,6 +23,7 @@ public class SaaLLMConfig {
 //    private final String DEEPSEEK_MODEL = "deepseek-v3";
     private final String QWEN_MODEL = "qwen-plus";
     private final String QWEN_3MODEL = "qwen3.6-max-preview";
+    private final String QWEN_OMNI = "qwen3.5-omni-flash";
 
     private final String QWEN_EMBEDDING_MODEL = "text-embedding-v4";
 
@@ -50,6 +51,14 @@ public class SaaLLMConfig {
         return DashScopeChatModel.builder()
                 .dashScopeApi(DashScopeApi.builder().apiKey(apiKey).build())
                 .defaultOptions(DashScopeChatOptions.builder().model(QWEN_3MODEL).build())
+                .build();
+    }
+
+    @Bean(name = "qwenOmni")
+    public ChatModel qwenOmni(){
+        return DashScopeChatModel.builder()
+                .dashScopeApi(DashScopeApi.builder().apiKey(apiKey).build())
+                .defaultOptions(DashScopeChatOptions.builder().model(QWEN_OMNI).build())
                 .build();
     }
 
@@ -108,6 +117,24 @@ public class SaaLLMConfig {
                 .build();
     }
 
+    @Bean(name = "qwenOmniChatClient")
+    public ChatClient qwenOmniChatClient(@Qualifier("qwenOmni") ChatModel qwenOmniModel,
+                                      RedissonRedisChatMemoryRepository redisChatMemoryRepository){
+        MessageWindowChatMemory windowChatMemory = MessageWindowChatMemory.builder()
+                .chatMemoryRepository(redisChatMemoryRepository)
+                .maxMessages(15) //上下文对话记录限20条
+                .build();
+
+        // ⚠️ 注意：不使用 RetrievalAugmentationAdvisor，因为 AIShopSearchServiceImpl 中已手动实现向量检索
+        // 这样可以更灵活地控制检索策略和 Prompt 构建
+        return ChatClient.builder(qwenOmniModel)
+                .defaultOptions(ChatOptions.builder().model(QWEN_OMNI).build())
+                .defaultAdvisors(
+                        MessageChatMemoryAdvisor.builder(windowChatMemory).build()
+                        // 不添加 retrievalAugmentationAdvisor，避免重复检索
+                )
+                .build();
+    }
 
     // 1. 配置 Jedis 连接池（从配置文件读取）
     @Bean
