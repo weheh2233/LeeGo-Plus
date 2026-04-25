@@ -25,7 +25,7 @@ import {
   Upload
 } from "lucide-react";
 import { getProfile, updateProfile, updatePassword } from "@/lib/api";
-import { UserInfo, UpdatePasswordRequest } from '@/types/api';
+import { UserInfo, UpdatePasswordRequest, UpdateProfileRequest } from '@/types/api';
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
@@ -41,6 +41,55 @@ export default function ProfilePage() {
     confirmPassword: ""
   });
   const [loading, setLoading] = useState(false);
+
+  // 添加头像上传处理函数
+  const handleAvatarUpload = async (file: File) => {
+    // 这里应该实现上传头像的逻辑
+    // 使用 FileReader 将图片转换为 URL
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const newAvatarUrl = e.target?.result as string;
+      setTempValues({
+        ...tempValues,
+        avatarUrl: newAvatarUrl
+      });
+      
+      // 调用 API 更新头像
+      updateAvatar(newAvatarUrl);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const updateAvatar = async (avatarUrl: string) => {
+    if (!userInfo) return;
+
+    setLoading(true);
+    try {
+      const response = await updateProfile({
+        avatarUrl: avatarUrl
+      });
+
+      if (response.code === 200) {
+        toast.success("头像修改成功");
+        // 创建新的用户信息对象，包含更新后的头像
+        const updatedUserInfo = {
+          ...userInfo,
+          avatarUrl: avatarUrl
+        };
+        
+        // 更新上下文中的用户信息
+        updateUser(updatedUserInfo);
+        setUserInfo(updatedUserInfo);
+      } else {
+        toast.error(response.message || "头像修改失败");
+      }
+    } catch (error) {
+      console.error("头像修改失败:", error);
+      toast.error("头像修改失败，请稍后重试");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -66,7 +115,6 @@ export default function ProfilePage() {
   const startEditing = (field: keyof UserInfo) => {
     setEditingField(field);
     setTempValues({
-      ...tempValues,
       [field]: userInfo?.[field]
     });
   };
@@ -79,25 +127,60 @@ export default function ProfilePage() {
   const saveChanges = async () => {
     if (!userInfo) return;
 
+    console.log('💾 开始保存修改');
+    console.log('📋 tempValues:', tempValues);
+    console.log('👤 userInfo:', userInfo);
+
     setLoading(true);
     try {
-      const response = await updateProfile({
-        nickname: tempValues.nickname,
-        avatarUrl: tempValues.avatarUrl,
-        gender: tempValues.gender ? parseInt(tempValues.gender as unknown as string) : undefined
-      });
+      // ✅ 构建请求数据，只包含有变化的字段
+      const requestData: UpdateProfileRequest = {};
+      
+      if (tempValues.nickname !== undefined) {
+        requestData.nickname = tempValues.nickname;
+        console.log('✏️ 添加 nickname:', tempValues.nickname);
+      }
+      if (tempValues.avatarUrl !== undefined) {
+        requestData.avatarUrl = tempValues.avatarUrl;
+        console.log('✏️ 添加 avatarUrl:', tempValues.avatarUrl);
+      }
+      if (tempValues.gender !== undefined) {
+        // ✅ 确保 gender 是数字类型
+        const genderValue = typeof tempValues.gender === 'string' ? parseInt(tempValues.gender, 10) : tempValues.gender;
+        requestData.gender = genderValue;
+        console.log('✏️ 添加 gender:', genderValue, '(原始值:', tempValues.gender, ', 类型:', typeof tempValues.gender, ')');
+      }
+      if (tempValues.phone !== undefined) {
+        requestData.phone = tempValues.phone;
+        console.log('✏️ 添加 phone:', tempValues.phone);
+      }
+      if (tempValues.email !== undefined) {
+        requestData.email = tempValues.email;
+        console.log('✏️ 添加 email:', tempValues.email);
+      }
+
+      console.log('📤 最终发送的请求数据:', JSON.stringify(requestData, null, 2));
+      
+      const response = await updateProfile(requestData);
+
+      console.log('📥 收到响应:', response);
 
       if (response.code === 200) {
         toast.success("修改成功");
-        // 更新上下文中的用户信息
-        updateUser({ ...userInfo, ...tempValues });
-        setUserInfo({ ...userInfo, ...tempValues });
+        
+        console.log('✅ 修改成功，重新加载用户信息...');
+        
+        // ✅ 重新从服务器加载最新的用户信息，确保数据同步
+        await loadUserProfile();
+        
         setEditingField(null);
+        setTempValues({});
       } else {
+        console.error('❌ 修改失败，响应码:', response.code, '消息:', response.message);
         toast.error(response.message || "修改失败");
       }
     } catch (error) {
-      console.error("修改用户信息失败:", error);
+      console.error("❌ 修改用户信息失败:", error);
       toast.error("修改失败，请稍后重试");
     } finally {
       setLoading(false);
@@ -140,6 +223,14 @@ export default function ProfilePage() {
   };
 
   const handleInputChange = (field: keyof UserInfo, value: string | number | null) => {
+    console.log(`📝 字段 ${field} 的值变化:`, value, '类型:', typeof value);
+    
+    // ✅ 特殊处理 gender 字段，确保是数字类型
+    if (field === 'gender' && typeof value === 'string') {
+      value = parseInt(value, 10);
+      console.log('🔄 gender 转换为数字:', value);
+    }
+    
     setTempValues({
       ...tempValues,
       [field]: value
@@ -182,15 +273,37 @@ export default function ProfilePage() {
               <Card>
                 <CardHeader className="text-center pb-4">
                   <div className="flex justify-center">
-                    <Avatar className="w-24 h-24">
-                      {userInfo.avatarUrl ? (
-                        <AvatarImage src={userInfo.avatarUrl} alt={userInfo.username} />
-                      ) : (
-                        <AvatarImage src="/placeholder-user.jpg" />
-                      )}
-                      <AvatarFallback>{userInfo.username?.charAt(0) || 'U'}</AvatarFallback>
-                    </Avatar>
+                    <div className="relative">
+                      <Avatar className="w-24 h-24">
+                        {userInfo.avatarUrl ? (
+                          <AvatarImage src={userInfo.avatarUrl} alt={userInfo.username} />
+                        ) : (
+                          <AvatarImage src="/placeholder-user.jpg" />
+                        )}
+                        <AvatarFallback>{userInfo.username?.charAt(0) || 'U'}</AvatarFallback>
+                      </Avatar>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="absolute bottom-0 right-0 rounded-full w-8 h-8 bg-white border border-gray-200 shadow-sm"
+                        onClick={() => document.getElementById('avatar-upload')?.click()}
+                      >
+                        <Upload className="w-4 h-4 text-gray-600" />
+                      </Button>
+                    </div>
                   </div>
+                  <input
+                    id="avatar-upload"
+                    type="file"
+                    className="hidden"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        handleAvatarUpload(file);
+                      }
+                    }}
+                  />
                   <CardTitle className="mt-4">{userInfo.username}</CardTitle>
                   <div className="flex justify-center mt-2">
                     <Badge variant="secondary">
@@ -317,7 +430,43 @@ export default function ProfilePage() {
                       <Phone className="w-5 h-5 text-gray-500" />
                       <Label>手机号</Label>
                     </div>
-                    <span>{userInfo.phone}</span>
+                    <div className="flex items-center gap-2">
+                      {editingField === 'phone' ? (
+                        <>
+                          <Input
+                            value={tempValues.phone || ''}
+                            onChange={(e) => handleInputChange('phone', e.target.value)}
+                            className="w-48"
+                            placeholder="请输入手机号"
+                          />
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            onClick={cancelEditing}
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                          <Button 
+                            size="sm" 
+                            onClick={saveChanges}
+                            disabled={loading}
+                          >
+                            <Save className="w-4 h-4" />
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="mr-2">{userInfo.phone || '未设置'}</span>
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            onClick={() => startEditing('phone')}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   
                   <Separator />
@@ -328,7 +477,44 @@ export default function ProfilePage() {
                       <Mail className="w-5 h-5 text-gray-500" />
                       <Label>邮箱</Label>
                     </div>
-                    <span>{userInfo.email}</span>
+                    <div className="flex items-center gap-2">
+                      {editingField === 'email' ? (
+                        <>
+                          <Input
+                            value={tempValues.email || ''}
+                            onChange={(e) => handleInputChange('email', e.target.value)}
+                            className="w-48"
+                            placeholder="请输入邮箱"
+                            type="email"
+                          />
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            onClick={cancelEditing}
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                          <Button 
+                            size="sm" 
+                            onClick={saveChanges}
+                            disabled={loading}
+                          >
+                            <Save className="w-4 h-4" />
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="mr-2">{userInfo.email || '未设置'}</span>
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            onClick={() => startEditing('email')}
+                          >
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   
                   <Separator />
@@ -343,7 +529,7 @@ export default function ProfilePage() {
                       {editingField === 'gender' ? (
                         <>
                           <Select 
-                            value={(tempValues.gender ?? 0).toString()} 
+                            value={(tempValues.gender ?? userInfo?.gender ?? 0).toString()} 
                             onValueChange={(value) => handleInputChange('gender', parseInt(value))}
                           >
                             <SelectTrigger className="w-32">

@@ -34,6 +34,12 @@
         WHERE id = #{id} AND user_id = #{userId}
     </delete>
 
+    <select id="countByUserIdAndKeyword" resultType="int">
+        SELECT COUNT(*)
+        FROM user_search_record
+        WHERE user_id = #{userId} AND keyword = #{keyword}
+    </select>
+
     <delete id="deleteAllByUserId">
         DELETE FROM user_search_record
         WHERE user_id = #{userId}

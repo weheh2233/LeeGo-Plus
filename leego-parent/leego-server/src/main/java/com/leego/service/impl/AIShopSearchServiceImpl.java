@@ -69,6 +69,10 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
             AISearchResult cachedResult = getCachedResult(cacheKey);
             if (cachedResult != null) {
                 log.info("✅ 命中搜索缓存: key={}", cacheKey);
+                
+                // 即使命中缓存，也异步保存搜索历史（防止重复）
+                saveSearchHistoryAsync(request, cachedResult);
+                
                 long endTime = System.currentTimeMillis();
                 log.info("⏱️ search方法执行时间(缓存): {} ms", (endTime - startTime));
                 return cachedResult;
@@ -85,7 +89,7 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
             // 步骤4：缓存搜索结果
             cacheResult(cacheKey, result);
             
-            // 步骤5：异步保存搜索历史
+            // 步骤5：异步保存搜索历史（防止重复）
             saveSearchHistoryAsync(request, result);
 
             long endTime = System.currentTimeMillis();
@@ -149,6 +153,14 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
     public void saveSearchHistoryAsync(AISearchRequest request, AISearchResult result) {
         try {
             String semanticQuestion = buildSemanticQuestion(request);
+            Long userId = Long.parseLong(request.getUserId());
+            
+            // 检查是否已存在相同的搜索记录（防止重复）
+            int existCount = userSearchRecordMapper.countByUserIdAndKeyword(userId, semanticQuestion);
+            if (existCount > 0) {
+                log.info("🔍 搜索历史已存在，跳过保存: userId={}, keyword={}", userId, semanticQuestion);
+                return;
+            }
             
             // 提取所有商品名称作为搜索结果
             List<String> productNames = new ArrayList<>();
@@ -164,14 +176,14 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
             String resultProductIdsJson = objectMapper.writeValueAsString(productNames);
 
             UserSearchRecord record = new UserSearchRecord();
-            record.setUserId(Long.parseLong(request.getUserId()));
+            record.setUserId(userId);
             record.setKeyword(semanticQuestion);
             record.setResultProductIds(resultProductIdsJson);
             
             userSearchRecordMapper.insert(record);
             
             log.info("📊 搜索历史已保存到MySQL: userId={}, keyword={}, 商品数={}", 
-                    request.getUserId(), semanticQuestion, productNames.size());
+                    userId, semanticQuestion, productNames.size());
                     
         } catch (Exception e) {
             log.warn("⚠️ 保存搜索历史失败: {}", e.getMessage());

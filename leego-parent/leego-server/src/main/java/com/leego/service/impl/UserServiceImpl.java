@@ -297,12 +297,15 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(404, "用户不存在");
         }
         
+        log.info("📋 获取用户信息: userId={}, gender={}", userId, user.getGender());
+        
         return UserInfoVO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
                 .phone(maskPhone(user.getPhone()))
                 .email(maskEmail(user.getEmail()))
                 .avatar(user.getAvatarUrl())
+                .gender(user.getGender())
                 .role(user.getRole())
                 .status(user.getStatus())
                 .createdAt(user.getCreatedAt())
@@ -310,10 +313,10 @@ public class UserServiceImpl implements UserService {
     }
     
     /**
-     * 修改个人信息（支持昵称、头像）
+     * 修改个人信息（支持昵称、头像、性别、手机号、邮箱）
      * 
      * @param userId 用户ID
-     * @param updateDTO 更新参数（nickname、avatar）
+     * @param updateDTO 更新参数（nickname、avatarUrl、gender、phone、email）
      */
     @Override
     public void updateUserProfile(Long userId, UpdateUserDTO updateDTO) {
@@ -326,21 +329,51 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException(404, "用户不存在");
         }
 
+        log.info("📝 开始更新用户信息: userId={}, updateDTO={}", userId, updateDTO);
+
         boolean hasUpdate = false;
 
+        // 更新昵称
         if (updateDTO.getNickname() != null && !updateDTO.getNickname().isEmpty()) {
+            log.info("✏️ 更新昵称: {} -> {}", user.getUsername(), updateDTO.getNickname());
             user.setUsername(updateDTO.getNickname());
             hasUpdate = true;
         }
 
-        if (updateDTO.getAvatar() != null && !updateDTO.getAvatar().isEmpty()) {
-            user.setAvatarUrl(updateDTO.getAvatar());
+        // 更新头像
+        if (updateDTO.getAvatarUrl() != null && !updateDTO.getAvatarUrl().isEmpty()) {
+            log.info("✏️ 更新头像: {} -> {}", user.getAvatarUrl(), updateDTO.getAvatarUrl());
+            user.setAvatarUrl(updateDTO.getAvatarUrl());
+            hasUpdate = true;
+        }
+
+        // 更新性别
+        if (updateDTO.getGender() != null) {
+            log.info("✏️ 更新性别: {} -> {}", user.getGender(), updateDTO.getGender());
+            user.setGender(updateDTO.getGender());
+            hasUpdate = true;
+        }
+
+        // 更新手机号
+        if (updateDTO.getPhone() != null && !updateDTO.getPhone().isEmpty()) {
+            log.info("✏️ 更新手机号: {} -> {}", user.getPhone(), updateDTO.getPhone());
+            user.setPhone(updateDTO.getPhone());
+            hasUpdate = true;
+        }
+
+        // 更新邮箱
+        if (updateDTO.getEmail() != null && !updateDTO.getEmail().isEmpty()) {
+            log.info("✏️ 更新邮箱: {} -> {}", user.getEmail(), updateDTO.getEmail());
+            user.setEmail(updateDTO.getEmail());
             hasUpdate = true;
         }
 
         if (hasUpdate) {
-            userMapper.updateById(user);
-            log.info("用户信息更新成功: userId={}", userId);
+            log.info("💾 执行数据库更新: userId={}", userId);
+            int rows = userMapper.updateById(user);
+            log.info("✅ 数据库更新完成: userId={}, affectedRows={}", userId, rows);
+        } else {
+            log.warn("⚠️ 没有字段需要更新: userId={}", userId);
         }
     }
 

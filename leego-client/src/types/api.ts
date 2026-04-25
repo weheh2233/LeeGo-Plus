@@ -18,7 +18,8 @@ export interface PaginationParams {
 
 // 分页响应
 export interface PageResult<T> {
-  list: T[];
+  list?: T[];        // 标准字段
+  records?: T[];     // 兼容后端可能返回的字段名
   total: number;
   pageNum: number;
   pageSize: number;
@@ -76,6 +77,8 @@ export interface UpdateProfileRequest {
   nickname?: string;
   avatarUrl?: string;
   gender?: number;
+  phone?: string;    // 手机号
+  email?: string;   // 邮箱
 }
 
 // 修改密码请求

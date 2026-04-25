@@ -20,6 +20,15 @@ public interface UserSearchRecordMapper {
     int deleteByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
 
     /**
+     * 检查用户是否已有相同的搜索记录
+     *
+     * @param userId  用户ID
+     * @param keyword 搜索关键词
+     * @return 记录数（0表示不存在，1表示已存在）
+     */
+    int countByUserIdAndKeyword(@Param("userId") Long userId, @Param("keyword") String keyword);
+
+    /**
      * 删除用户所有浏览历史
      *
      * @param userId 用户ID
