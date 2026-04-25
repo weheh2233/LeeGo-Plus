@@ -22,6 +22,8 @@ import redis.clients.jedis.JedisPooled;
 public class SaaLLMConfig {
 //    private final String DEEPSEEK_MODEL = "deepseek-v3";
     private final String QWEN_MODEL = "qwen-plus";
+    private final String QWEN_3MODEL = "qwen3.6-max-preview";
+
     private final String QWEN_EMBEDDING_MODEL = "text-embedding-v4";
 
     @Value("${spring.ai.dashscope.api-key:${DASHSCOPE_API_KEY:}}")
@@ -40,6 +42,14 @@ public class SaaLLMConfig {
         return DashScopeChatModel.builder()
                 .dashScopeApi(DashScopeApi.builder().apiKey(apiKey).build())
                 .defaultOptions(DashScopeChatOptions.builder().model(QWEN_MODEL).build())
+                .build();
+    }
+
+    @Bean(name = "qwen3")
+    public ChatModel qwen3(){
+        return DashScopeChatModel.builder()
+                .dashScopeApi(DashScopeApi.builder().apiKey(apiKey).build())
+                .defaultOptions(DashScopeChatOptions.builder().model(QWEN_3MODEL).build())
                 .build();
     }
 
@@ -65,7 +75,7 @@ public class SaaLLMConfig {
                                      RedissonRedisChatMemoryRepository redisChatMemoryRepository){
         MessageWindowChatMemory windowChatMemory = MessageWindowChatMemory.builder()
                 .chatMemoryRepository(redisChatMemoryRepository)
-                .maxMessages(20) //上下文对话记录限20条
+                .maxMessages(15) //上下文对话记录限20条
                 .build();
         
         // ⚠️ 注意：不使用 RetrievalAugmentationAdvisor，因为 AIShopSearchServiceImpl 中已手动实现向量检索
@@ -75,6 +85,25 @@ public class SaaLLMConfig {
                 .defaultAdvisors(
                     MessageChatMemoryAdvisor.builder(windowChatMemory).build()
                     // 不添加 retrievalAugmentationAdvisor，避免重复检索
+                )
+                .build();
+    }
+
+    @Bean(name = "qwen3ChatClient")
+    public ChatClient qwen3ChatClient(@Qualifier("qwen3") ChatModel qwen3,
+                                     RedissonRedisChatMemoryRepository redisChatMemoryRepository){
+        MessageWindowChatMemory windowChatMemory = MessageWindowChatMemory.builder()
+                .chatMemoryRepository(redisChatMemoryRepository)
+                .maxMessages(15) //上下文对话记录限20条
+                .build();
+
+        // ⚠️ 注意：不使用 RetrievalAugmentationAdvisor，因为 AIShopSearchServiceImpl 中已手动实现向量检索
+        // 这样可以更灵活地控制检索策略和 Prompt 构建
+        return ChatClient.builder(qwen3)
+                .defaultOptions(ChatOptions.builder().model(QWEN_3MODEL).build())
+                .defaultAdvisors(
+                        MessageChatMemoryAdvisor.builder(windowChatMemory).build()
+                        // 不添加 retrievalAugmentationAdvisor，避免重复检索
                 )
                 .build();
     }

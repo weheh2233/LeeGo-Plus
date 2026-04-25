@@ -3,7 +3,6 @@
   <component name="ProjectModuleManager">
     <modules>
       <module fileurl="file://$PROJECT_DIR$/.idea/LeeGo.iml" filepath="$PROJECT_DIR$/.idea/LeeGo.iml" />
-      <module fileurl="file://$PROJECT_DIR$/leego-parent/leego-parent.iml" filepath="$PROJECT_DIR$/leego-parent/leego-parent.iml" />
     </modules>
   </component>
 </project>

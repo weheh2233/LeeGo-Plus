@@ -45,7 +45,7 @@ public class InitVectorDatabaseConfig {
         //判断有没有存入,rediskey如果可以成功插入则表示以前没有加入过
         Boolean retFlag = redisTemplate.opsForValue().setIfAbsent(redisKey, "1");
         System.out.println("retFlag:" + retFlag);
-        
+
         if(Boolean.TRUE.equals(retFlag)){
             //键不存在，可以加入向量数据库
             vectorStore.add(list);

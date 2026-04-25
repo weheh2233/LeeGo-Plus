@@ -1,10 +1,12 @@
 package com.leego.entity;
 
+import lombok.Builder;
 import lombok.Data;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
 @Data
+@Builder
 public class UserFeedback implements Serializable {
     
     /** 主键ID */

@@ -2,6 +2,7 @@ package com.leego.mapper;
 
 import com.leego.entity.Product;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Result;
 import org.apache.ibatis.annotations.Results;
 import org.apache.ibatis.annotations.Select;
@@ -47,4 +48,13 @@ public interface ProductMapper {
         @Result(property = "updatedAt", column = "updated_at")
     })
     List<Map<String, Object>> selectAllWithPrice();
+
+
+    @Select("SELECT id, name, main_image FROM product WHERE id = #{id}")
+    @Results({
+        @Result(property = "id", column = "id"),
+        @Result(property = "name", column = "name"),
+        @Result(property = "mainImage", column = "main_image")
+    })
+    Product selectById(@Param("id") Long id);
 }

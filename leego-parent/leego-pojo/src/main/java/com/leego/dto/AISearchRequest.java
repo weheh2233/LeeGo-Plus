@@ -8,17 +8,17 @@ import java.math.BigDecimal;
  */
 @Data
 public class AISearchRequest {
-    
+
     /**
      * 用户搜索关键词
      */
     private String keyword;
-    
+
     /**
      * 用户预算
      */
     private Double budget;
-    
+
     /**
      * 用户性别
      */

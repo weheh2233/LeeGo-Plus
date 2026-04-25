@@ -47,7 +47,8 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
 
     private static final String CACHE_KEY_PREFIX = "search:result:";
     private static final String QUERY_VECTOR_PREFIX = "search:query:";
-    private static final long CACHE_TTL_MINUTES = 5;
+    // ⚠️ 关键修改：延长缓存TTL至24小时，因为跨用户共享的搜索结果可以更长时间有效
+    private static final long CACHE_TTL_MINUTES = 24 * 60;  // 24小时 = 1440分钟
 
     public AIShopSearchServiceImpl(
             @Qualifier("qwenChatClient") ChatClient qwenChatClient,
@@ -98,12 +99,14 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
         }
     }
 
+    /**
+     * 生成缓存key（基于搜索内容，不包含userId，实现跨用户缓存共享）
+     * 只要 keyword、budget、gender 相同，就使用同一个缓存
+     */
     private String generateCacheKey(AISearchRequest request) {
         String semanticQuestion = buildSemanticQuestion(request);
-        String rawKey = String.format("%s|%s",
-                request.getUserId(),
-                semanticQuestion
-        );
+        // ⚠️ 关键修改：移除 userId，只基于搜索内容生成缓存 key
+        String rawKey = String.format("%s", semanticQuestion);
         return CACHE_KEY_PREFIX + MD5.create().digestHex(rawKey);
     }
 
@@ -157,7 +160,8 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
                 });
             }
             
-            String resultProductIdsJson = productNames.isEmpty() ? "[]" : productNames.toString();
+            com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            String resultProductIdsJson = objectMapper.writeValueAsString(productNames);
 
             UserSearchRecord record = new UserSearchRecord();
             record.setUserId(Long.parseLong(request.getUserId()));
@@ -219,6 +223,8 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
             return results;
         } catch (Exception e) {
             log.error("向量数据库搜索失败: {}", e.getMessage(), e);
+            log.warn("⚠️ 由于向量搜索失败，返回空列表。请检查阿里云DashScope账户状态或API配置。");
+            // 返回空列表，让AI分析阶段能够处理（虽然没有上下文，但至少不会崩溃）
             return Collections.emptyList();
         }
     }
@@ -231,6 +237,12 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
 
         // 构建商品信息文本
         String productContext = buildProductContext(documents);
+
+        // 检查是否有商品数据
+        if ("暂无相关商品数据".equals(productContext)) {
+            log.warn("⚠️ 没有可用的商品数据，返回空结果。建议：1) 充值阿里云账户 2) 检查商品数据是否已导入向量数据库");
+            return new AISearchResult(Collections.emptyList());
+        }
 
         // 构建AI提示词
         Prompt prompt = buildPrompt(request, productContext);

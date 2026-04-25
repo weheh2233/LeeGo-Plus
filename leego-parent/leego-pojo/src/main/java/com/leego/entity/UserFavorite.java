@@ -1,18 +1,28 @@
 package com.leego.entity;
 
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
+
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
 @Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class UserFavorite implements Serializable {
-    
-    /** 用户ID */
+
+    private Long id;
+
     private Long userId;
-    
-    /** 商品ID */
+
     private Long productId;
-    
-    /** 创建时间 */
+
+    private String productName;
+
+    private String productImage;
+
     private LocalDateTime createdAt;
 }
