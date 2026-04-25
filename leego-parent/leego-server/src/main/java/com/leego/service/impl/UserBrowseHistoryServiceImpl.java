@@ -61,6 +61,17 @@ public class UserBrowseHistoryServiceImpl implements UserBrowseHistoryService {
         log.info("删除浏览历史成功: userId={}, historyId={}", tokenUserId, historyId);
     }
 
+    @Override
+    public void clearAllBrowseHistory(Long tokenUserId) {
+        if (tokenUserId == null) {
+            throw new BusinessException(403, "用户未登录");
+        }
+
+        int rows = userSearchRecordMapper.deleteAllByUserId(tokenUserId);
+
+        log.info("清空浏览历史成功: userId={}, deletedCount={}", tokenUserId, rows);
+    }
+
     private BrowseHistoryIdVO convertToVO(UserSearchRecord record) {
         return BrowseHistoryIdVO.builder()
                 .id(record.getId())

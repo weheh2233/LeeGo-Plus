@@ -3,34 +3,37 @@
 <mapper namespace="com.leego.mapper.UserFavoriteMapper">
 
     <resultMap id="BaseResultMap" type="com.leego.entity.UserFavorite">
+        <id column="id" property="id"/>
         <result column="user_id" property="userId"/>
         <result column="product_id" property="productId"/>
         <result column="product_name" property="productName"/>
         <result column="product_image" property="productImage"/>
+        <result column="product_price" property="productPrice"/>
         <result column="created_at" property="createdAt"/>
     </resultMap>
 
     <insert id="insert">
-        INSERT INTO user_favorite (user_id, product_id, created_at)
-        VALUES (#{userId}, #{productId}, NOW())
+        INSERT INTO user_favorite (user_id, product_id, product_name, product_image, product_price, created_at)
+        VALUES (#{userId}, #{productId}, #{productName}, #{productImage}, #{productPrice}, NOW())
     </insert>
 
     <select id="selectByUserIdAndProductId" resultMap="BaseResultMap">
         SELECT
+            uf.id,
             uf.user_id,
             uf.product_id,
-            p.name AS product_name,
-            p.main_image AS product_image,
+            uf.product_name,
+            uf.product_image,
+            uf.product_price,
             uf.created_at
         FROM user_favorite uf
-        LEFT JOIN product p ON uf.product_id = p.id
         WHERE uf.user_id = #{userId} AND uf.product_id = #{productId}
         LIMIT 1
     </select>
 
     <delete id="deleteByIdAndUserId">
         DELETE FROM user_favorite
-        WHERE user_id = #{userId} AND product_id = #{favoriteId}
+        WHERE id = #{favoriteId} AND user_id = #{userId}
     </delete>
 
     <select id="selectPageByUserId" resultMap="BaseResultMap">
@@ -38,11 +41,11 @@
             uf.id,
             uf.user_id,
             uf.product_id,
-            p.name AS product_name,
-            p.main_image AS product_image,
+            uf.product_name,
+            uf.product_image,
+            uf.product_price,
             uf.created_at
         FROM user_favorite uf
-        LEFT JOIN product p ON uf.product_id = p.id
         WHERE uf.user_id = #{userId}
         ORDER BY uf.created_at DESC
         LIMIT #{offset}, #{pageSize}

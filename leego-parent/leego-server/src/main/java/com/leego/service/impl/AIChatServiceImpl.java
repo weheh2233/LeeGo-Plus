@@ -6,6 +6,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -18,6 +20,9 @@ import java.util.Map;
 @Slf4j
 @Service
 public class AIChatServiceImpl implements AIChatService {
+
+    @Value("classpath:AI_prompts/ai-chat-prompt.txt")
+    private Resource promptTemplateResource;
 
     private final ChatClient qwenChatClient;
 
@@ -98,17 +103,36 @@ public class AIChatServiceImpl implements AIChatService {
      * 构建 Prompt
      */
     private Prompt buildPrompt(ChatContext context) {
-        StringBuilder promptBuilder = new StringBuilder();
-        
-        // 如果有系统提示词，先添加
-        if (context.getSystemPrompt() != null && !context.getSystemPrompt().isEmpty()) {
-            promptBuilder.append(context.getSystemPrompt()).append("\n\n");
+        try {
+            // 从文件读取系统提示词
+            String systemPrompt = new String(promptTemplateResource.getInputStream().readAllBytes());
+            
+            StringBuilder promptBuilder = new StringBuilder();
+            
+            // 添加系统提示词
+            promptBuilder.append(systemPrompt.trim()).append("\n\n");
+            
+            // 如果有用户提供的系统提示词，追加在后面
+            if (context.getSystemPrompt() != null && !context.getSystemPrompt().isEmpty()) {
+                promptBuilder.append(context.getSystemPrompt()).append("\n\n");
+            }
+            
+            // 添加用户消息
+            promptBuilder.append(context.getUserPrompt());
+            
+            log.debug("Prompt 构建成功，总长度: {}", promptBuilder.length());
+            
+            return new Prompt(promptBuilder.toString());
+        } catch (Exception e) {
+            log.error("❌ Prompt 构建失败: {}", e.getMessage(), e);
+            // 如果读取文件失败，使用备用方案
+            StringBuilder promptBuilder = new StringBuilder();
+            if (context.getSystemPrompt() != null && !context.getSystemPrompt().isEmpty()) {
+                promptBuilder.append(context.getSystemPrompt()).append("\n\n");
+            }
+            promptBuilder.append(context.getUserPrompt());
+            return new Prompt(promptBuilder.toString());
         }
-        
-        // 添加用户消息
-        promptBuilder.append(context.getUserPrompt());
-        
-        return new Prompt(promptBuilder.toString());
     }
 
     /**

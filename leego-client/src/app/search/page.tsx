@@ -11,24 +11,13 @@ import { Search, ShoppingCart, Star, TrendingDown, TrendingUp, ExternalLink } fr
 import { searchProducts, addFavorite } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
-
-interface Product {
-  name: string;
-  img?: string;
-  tag?: string;
-  platforms: PlatformPrice[];
-}
-
-interface PlatformPrice {
-  platform: string;
-  shopName: string;
-  price: number;
-}
+import { Product, PlatformPrice } from '@/types/api';
 
 export default function SearchPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const keyword = searchParams.get("keyword") || "";
+  const budgetParam = searchParams.get("budget") || "";
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
@@ -48,12 +37,15 @@ export default function SearchPage() {
 
     setLoading(true);
     try {
-      const userId = user?.userId?.toString() || '';
-
-      const response = await searchProducts({
-        userId,
+      // 构建请求数据，符合API文档中的ProductSearchRequest格式
+      const requestData = {
+        userId: user?.userId?.toString() || '',
         keyword,
-      }, controller.signal);
+        ...(budgetParam && { budget: parseFloat(budgetParam) }),  // 只有在budgetParam存在时才添加
+        gender: "男", // 可以根据用户信息动态设置
+      };
+
+      const response = await searchProducts(requestData, controller.signal);
 
       // 检查请求是否被取消
       if (!controller.signal.aborted) {
@@ -83,7 +75,7 @@ export default function SearchPage() {
         abortControllerRef.current = null;
       }
     }
-  }, [keyword, user]);
+  }, [keyword, budgetParam, user]);
 
   useEffect(() => {
     if (keyword) {
@@ -98,10 +90,10 @@ export default function SearchPage() {
         abortControllerRef.current.abort();
       }
     };
-  }, [performSearch, keyword]);
+  }, [performSearch, keyword, budgetParam]);
 
   const handleAnalyze = (product: Product) => {
-    router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([product]))}`);
+    router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([product]))}&budget=${budgetParam}&gender=男`);
   };
 
   const handleAddFavorite = async (product: Product) => {
@@ -112,10 +104,17 @@ export default function SearchPage() {
     }
 
     try {
+      // 计算最低价格
+      const minPrice = getMinPrice(product.platforms);
+      
+      // 生成基于商品名称的唯一ID（因为RAG返回的商品没有ID）
+      const productId = generateProductId(product.name);
+      
       const response = await addFavorite({
-        productId: 1, // 使用实际的productId
+        productId: productId,
         productName: product.name,
-        productImage: product.img || "",
+        productPrice: minPrice,
+        productImage: product.img || "/default-product.png",  // 使用默认商品图片
         userId: user.userId.toString(),
       });
 
@@ -128,6 +127,17 @@ export default function SearchPage() {
       console.error("添加收藏失败:", error);
       toast.error("添加收藏失败，请稍后重试");
     }
+  };
+
+  // 生成基于商品名称的唯一ID
+  const generateProductId = (productName: string): number => {
+    let hash = 0;
+    for (let i = 0; i < productName.length; i++) {
+      const char = productName.charCodeAt(i);
+      hash = ((hash << 5) - hash) + char;
+      hash = hash & hash; // Convert to 32bit integer
+    }
+    return Math.abs(hash);
   };
 
   const getMinPrice = (platforms: PlatformPrice[]) => {
@@ -145,6 +155,7 @@ export default function SearchPage() {
           <h1 className="text-3xl font-bold text-gray-900 mb-2">搜索结果</h1>
           <p className="text-gray-600">
             找到包含 "<span className="text-[#1677ff] font-medium">{keyword}</span>" 的商品
+            {budgetParam && <span>，预算不超过 <span className="text-[#1677ff] font-medium">¥{budgetParam}</span></span>}
           </p>
         </div>
 
@@ -171,21 +182,15 @@ export default function SearchPage() {
               products.map((product, index) => (
                 <Card key={index} className="overflow-hidden group hover:shadow-lg transition-shadow">
                   <div className="relative">
-                    {product.img ? (
-                      <img
-                        src={product.img}
-                        alt={product.name}
-                        className="w-full h-48 object-contain bg-gray-50 p-4"
-                        onError={(e) => {
-                          const target = e.target as HTMLImageElement;
-                          target.src = "/placeholder.svg";
-                        }}
-                      />
-                    ) : (
-                      <div className="w-full h-48 flex items-center justify-center bg-gray-50">
-                        <ShoppingCart className="w-16 h-16 text-gray-300" />
-                      </div>
-                    )}
+                    <img
+                      src={product.img || "/default-product.png"}
+                      alt={product.name}
+                      className="w-full h-48 object-contain bg-gray-50 p-4"
+                      onError={(e) => {
+                        const target = e.target as HTMLImageElement;
+                        target.src = "/default-product.png";
+                      }}
+                    />
                     {product.tag && (
                       <Badge className="absolute top-3 left-3 transform -rotate-12 bg-red-500 hover:bg-red-600">
                         {product.tag}

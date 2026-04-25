@@ -1,15 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Star, ShoppingCart, ExternalLink, Trash2 } from "lucide-react";
+import { Star, ShoppingCart, ExternalLink, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import { getFavoriteList, removeFavorite } from '@/lib/api';
-import { FavoriteItem } from '@/types/api';
+import { FavoriteItem, PageResult } from '@/types/api';
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
@@ -17,22 +17,51 @@ export default function FavoritesPage() {
   const router = useRouter();
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pagination, setPagination] = useState({
+    pageNum: 1,
+    pageSize: 9, // 每页显示9个项目
+    total: 0,
+    totalPages: 0
+  });
   const { user } = useAuth();
 
-  const loadFavorites = async () => {
+  const loadFavorites = useCallback(async (pageNum: number = 1) => {
+    console.log("Loading favorites for user:", user);
+    
     if (!user) {
-      toast.error("请先登录");
-      router.push("/login");
+      // 不再自动跳转，而是设置空数组并停止加载
+      setFavorites([]);
+      setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const response = await getFavoriteList();
+      console.log(`Calling getFavoriteList with pageNum: ${pageNum}, pageSize: ${pagination.pageSize}`);
+      const response = await getFavoriteList(pageNum, pagination.pageSize);
+      console.log("API Response:", response);
 
       if (response.code === 200) {
-        setFavorites(response.data.list || []);
+        const result = response.data; // 直接使用响应数据，不假设特定类型
+        console.log("Full API Response:", response); // 输出整个响应
+        console.log("Response Data Type:", typeof response.data);
+        console.log("Response Data Content:", JSON.stringify(response.data, null, 2)); // 安全地输出数据内容
+        
+        // 根据实际API响应结构处理数据
+        // API返回格式: { code: 200, message: "success", data: { records: [...], total: x } }
+        // 所以我们需要访问 response.data.records
+        const favoritesList = response.data.records || []; // 直接从response.data访问records
+        console.log("Favorites List from API:", favoritesList);
+        
+        setFavorites(favoritesList);
+        setPagination(prevPagination => ({
+          ...prevPagination,
+          pageNum: pageNum, // 更新页码
+          total: response.data.total || 0,
+          totalPages: Math.ceil((response.data.total || 0) / prevPagination.pageSize)
+        }));
       } else {
+        console.error("API Error:", response.message);
         toast.error(response.message || "获取收藏列表失败");
       }
     } catch (error) {
@@ -41,21 +70,25 @@ export default function FavoritesPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, pagination.pageSize]); // 保留原始依赖
 
   useEffect(() => {
-    if (user) {
-      loadFavorites();
-    }
-  }, [user]);
+    loadFavorites(1); // 每次进入页面都会尝试加载
+  }, [user]); // 只在用户变化时加载，移除loadFavorites依赖
 
   const handleRemoveFavorite = async (favoriteId: number) => {
+    if (!user) {
+      toast.error("请先登录");
+      router.push("/login");
+      return;
+    }
+    
     try {
       const response = await removeFavorite(favoriteId);
 
       if (response.code === 200) {
         toast.success("已取消收藏");
-        loadFavorites(); // 重新加载收藏列表
+        loadFavorites(pagination.pageNum); // 重新加载当前页的收藏列表
       } else {
         toast.error(response.message || "取消收藏失败");
       }
@@ -66,15 +99,65 @@ export default function FavoritesPage() {
   };
 
   const handleAnalyze = (product: FavoriteItem) => {
+    if (!user) {
+      toast.error("请先登录");
+      router.push("/login");
+      return;
+    }
+    
     // 将收藏的商品数据转换为分析页面所需的格式
     const productData = {
       name: product.productName,
-      img: product.productImage,
+      img: product.mainImage || product.productImage,
       platforms: [] // 这里可能需要填充实际的价格信息
     };
     
     router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([productData]))}`);
   };
+
+  const goToPage = (page: number) => {
+    if (page >= 1 && page <= pagination.totalPages) {
+      setPagination(prev => ({
+        ...prev,
+        pageNum: page
+      }));
+    }
+  };
+
+  const nextPage = () => {
+    if (pagination.pageNum < pagination.totalPages) {
+      goToPage(pagination.pageNum + 1);
+    }
+  };
+
+  const prevPage = () => {
+    if (pagination.pageNum > 1) {
+      goToPage(pagination.pageNum - 1);
+    }
+  };
+
+  // 如果用户未登录，显示提示信息
+  if (!user) {
+    return (
+      <MainLayout>
+        <div className="container mx-auto px-4 py-8">
+          <div className="mb-8 text-center">
+            <h1 className="text-3xl font-bold text-gray-900 mb-2">我的收藏</h1>
+            <p className="text-gray-600">登录后查看您的收藏商品</p>
+          </div>
+          
+          <div className="text-center py-12">
+            <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-4">
+              <Star className="w-12 h-12 text-gray-400" />
+            </div>
+            <h3 className="text-xl font-medium text-gray-900 mb-2">请先登录</h3>
+            <p className="text-gray-600 mb-6">您需要登录才能查看收藏的商品</p>
+            <Button onClick={() => router.push("/login")}>立即登录</Button>
+          </div>
+        </div>
+      </MainLayout>
+    );
+  }
 
   if (loading) {
     return (
@@ -115,57 +198,90 @@ export default function FavoritesPage() {
         </div>
 
         {favorites.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {favorites.map((item) => (
-              <Card key={item.favoriteId} className="overflow-hidden group hover:shadow-lg transition-shadow">
-                <div className="relative">
-                  {item.productImage ? (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {favorites.map((item) => (
+                <Card key={item.favoriteId} className="overflow-hidden group hover:shadow-lg transition-shadow">
+                  <div className="relative">
                     <img
-                      src={item.productImage}
+                      src={item.mainImage || item.productImage || "/default-product.png"}
                       alt={item.productName}
                       className="w-full h-48 object-contain bg-gray-50 p-4"
                       onError={(e) => {
                         const target = e.target as HTMLImageElement;
-                        target.src = "/placeholder.svg";
+                        target.src = "/default-product.png";
                       }}
                     />
-                  ) : (
-                    <div className="w-full h-48 flex items-center justify-center bg-gray-50">
-                      <Star className="w-16 h-16 text-gray-300" />
+                  </div>
+                  <CardContent className="p-4">
+                    <h3 className="font-semibold text-gray-900 mb-2 line-clamp-2">{item.productName}</h3>
+                    
+                    {item.productPrice && (
+                      <div className="flex items-center mb-2">
+                        <span className="text-lg font-bold text-red-500">¥{item.productPrice}</span>
+                      </div>
+                    )}
+                    
+                    <div className="flex items-center mb-3">
+                      <span className="text-xs text-gray-500">
+                        收藏时间: {new Date(item.favoritedAt).toLocaleDateString()}
+                      </span>
                     </div>
-                  )}
-                </div>
-                <CardContent className="p-4">
-                  <h3 className="font-semibold text-gray-900 mb-2 line-clamp-2">{item.productName}</h3>
-                  
-                  <div className="flex items-center mb-3">
-                    <span className="text-xs text-gray-500">
-                      收藏时间: {new Date(item.favoritedAt).toLocaleDateString()}
-                    </span>
-                  </div>
 
-                  <div className="flex gap-2">
-                    <Button 
-                      className="flex-1" 
-                      variant="outline" 
-                      onClick={() => handleAnalyze(item)}
-                    >
-                      <Star className="w-4 h-4 mr-1" />
-                      重新分析
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      size="icon"
-                      onClick={() => handleRemoveFavorite(item.favoriteId)}
-                      title="移除收藏"
-                    >
-                      <Trash2 className="w-4 h-4 text-red-500" />
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                    <div className="flex gap-2">
+                      <Button 
+                        className="flex-1" 
+                        variant="outline" 
+                        onClick={() => handleAnalyze(item)}
+                      >
+                        <Star className="w-4 h-4 mr-1" />
+                        重新分析
+                      </Button>
+                      <Button 
+                        variant="outline" 
+                        size="icon"
+                        onClick={() => handleRemoveFavorite(item.favoriteId)}
+                        title="移除收藏"
+                      >
+                        <Trash2 className="w-4 h-4 text-red-500" />
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            {/* 分页组件 */}
+            {pagination.totalPages > 1 && (
+              <div className="mt-8 flex items-center justify-center gap-4">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={prevPage}
+                  disabled={pagination.pageNum <= 1}
+                >
+                  <ChevronLeft className="w-4 h-4 mr-1" />
+                  上一页
+                </Button>
+                
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-600">
+                    第 {pagination.pageNum} 页，共 {pagination.totalPages} 页
+                  </span>
+                </div>
+                
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={nextPage}
+                  disabled={pagination.pageNum >= pagination.totalPages}
+                >
+                  下一页
+                  <ChevronRight className="w-4 h-4 ml-1" />
+                </Button>
+              </div>
+            )}
+          </>
         ) : (
           <div className="text-center py-12">
             <div className="mx-auto w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mb-4">

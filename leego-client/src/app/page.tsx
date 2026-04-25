@@ -89,6 +89,8 @@ export default function HomePage() {
     const [showSuggestions, setShowSuggestions] = useState(false);
     const [budgetMin, setBudgetMin] = useState<string>("");
     const [budgetMax, setBudgetMax] = useState<string>("");
+    const [showBudgetInput, setShowBudgetInput] = useState(false);
+    const [budgetAmount, setBudgetAmount] = useState("");
 
     const handleSearch = (e?: React.FormEvent) => {
         if (e) e.preventDefault();
@@ -103,7 +105,19 @@ export default function HomePage() {
         } else if (searchType === "image") {
             toast.error("图片搜索功能暂未实现");
         } else if (searchType === "budget") {
-            toast.error("预算搜索功能暂未实现");
+            if (keyword.trim()) {
+                // 构建查询参数，包含预算信息
+                const params = new URLSearchParams({
+                    keyword: keyword.trim()
+                });
+                
+                if (budgetAmount) params.append('budget', budgetAmount);
+                
+                router.push(`/search?${params.toString()}`);
+                setShowSuggestions(false);
+            } else {
+                toast.error("请输入搜索关键词");
+            }
         }
     };
 
@@ -169,7 +183,10 @@ export default function HomePage() {
                                             {}
                                             <Tabs
                                                 value={searchType}
-                                                onValueChange={v => setSearchType(v as "keyword" | "image" | "budget")}
+                                                onValueChange={v => {
+                                                    setSearchType(v as "keyword" | "image" | "budget");
+                                                    setShowBudgetInput(v === "budget");
+                                                }}
                                                 className="w-auto">
                                                     <TabsList className="h-10 bg-slate-100 dark:bg-slate-800 p-1">
                                                         <TabsTrigger
@@ -195,11 +212,27 @@ export default function HomePage() {
                                                                 searchType === "budget" && "bg-white dark:bg-slate-700 shadow-sm"
                                                             )}>
                                                             <Budget className="w-4 h-4 mr-1.5" />预算
+                                                            {showBudgetInput && (
+                                                                <div className="ml-2 flex items-center">
+                                                                    <span className="text-slate-700 dark:text-slate-300 mr-2">不超过</span>
+                                                                    <Input
+                                                                        type="number"
+                                                                        inputMode="decimal"
+                                                                        placeholder="金额"
+                                                                        value={budgetAmount}
+                                                                        onChange={(e) => setBudgetAmount(e.target.value)}
+                                                                        className="h-8 w-24 text-sm text-right"
+                                                                        min="0"
+                                                                        step="0.01"
+                                                                    />
+                                                                    <span className="text-slate-700 dark:text-slate-300 ml-1">元</span>
+                                                                </div>
+                                                            )}
                                                                                                                                                                                               </TabsTrigger>
                                                     </TabsList>
                                                 </Tabs>
                                             {}
-                                            <div className="relative flex-1">
+                                            <div className="relative flex-1 flex items-center">
                                                 {searchType === "keyword" ? <>
                                                     <Search
                                                         className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 z-10" />
@@ -209,7 +242,7 @@ export default function HomePage() {
                                                         value={keyword}
                                                         onChange={e => setKeyword(e.target.value)}
                                                         onFocus={() => setShowSuggestions(true)}
-                                                        className="h-12 pl-12 pr-4 text-base border-0 focus-visible:ring-0 bg-transparent" />
+                                                        className="h-12 pl-12 pr-4 text-base border-0 focus-visible:ring-0 bg-transparent flex-grow" />
                                                     {}
                                                     {showSuggestions && !keyword && <div
                                                         className="absolute top-full left-0 right-0 mt-2 bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-[110]">
@@ -232,11 +265,19 @@ export default function HomePage() {
                                                     {}
                                                     {showSuggestions && <div className="fixed inset-0 z-[105]" onClick={() => setShowSuggestions(false)} />}
                                                 </> : searchType === "budget" ? <>
-                                                    <div className="flex items-center justify-center h-12 text-slate-500">
-                                                        预算搜索功能开发中...
+                                                    <div className="flex items-center w-full">
+                                                        <Search
+                                                            className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 z-10" />
+                                                        <Input
+                                                            type="text"
+                                                            placeholder="输入商品名称、品牌或型号..."
+                                                            value={keyword}
+                                                            onChange={e => setKeyword(e.target.value)}
+                                                            onFocus={() => setShowSuggestions(true)}
+                                                            className="h-12 pl-12 pr-4 text-base border-0 focus-visible:ring-0 bg-transparent flex-grow" />
                                                     </div>
                                                 </> : <>
-                                                    <div className="flex items-center justify-center h-12 text-slate-500">
+                                                    <div className="flex items-center justify-center h-12 text-slate-500 w-full">
                                                         图片搜索功能开发中...
                                                     </div>
                                                 </>}

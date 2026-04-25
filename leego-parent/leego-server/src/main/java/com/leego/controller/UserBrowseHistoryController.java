@@ -37,4 +37,19 @@ public class UserBrowseHistoryController {
 
         return Result.success("删除成功", null);
     }
+
+    /**
+     * 清空所有浏览历史
+     *
+     * @param request HTTP请求（用于获取Token中的用户ID）
+     * @return 操作结果
+     */
+    @DeleteMapping("/history/browse/clear")
+    public Result<Void> clearAllBrowseHistory(HttpServletRequest request) {
+        Long tokenUserId = (Long) request.getAttribute("userId");
+
+        userBrowseHistoryService.clearAllBrowseHistory(tokenUserId);
+
+        return Result.success("清空成功", null);
+    }
 }

@@ -6,6 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -23,6 +24,8 @@ public class UserFavorite implements Serializable {
     private String productName;
 
     private String productImage;
+
+    private BigDecimal productPrice;
 
     private LocalDateTime createdAt;
 }

@@ -62,17 +62,33 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
             throw new BusinessException(400, "该商品已在收藏夹中");
         }
 
-        com.leego.entity.Product product = productMapper.selectById(addFavoriteDTO.getProductId());
-        if (product == null) {
-            log.warn("商品不存在: productId={}", addFavoriteDTO.getProductId());
-            throw new BusinessException(404, "商品不存在");
+        // 优先使用 DTO 中的商品信息（支持 RAG 返回的非数据库商品）
+        String productName = addFavoriteDTO.getProductName();
+        String productImage = addFavoriteDTO.getProductImage();
+        java.math.BigDecimal productPrice = addFavoriteDTO.getProductPrice();
+        
+        // 验证必填字段
+        if (productPrice == null) {
+            log.warn("商品价格不能为空: productId={}", addFavoriteDTO.getProductId());
+            throw new BusinessException(400, "商品价格不能为空");
+        }
+        
+        if (productName == null || productName.isEmpty()) {
+            log.warn("商品名称不能为空: productId={}", addFavoriteDTO.getProductId());
+            throw new BusinessException(400, "商品名称不能为空");
+        }
+        
+        if (productImage == null || productImage.isEmpty()) {
+            log.warn("商品图片不能为空: productId={}", addFavoriteDTO.getProductId());
+            throw new BusinessException(400, "商品图片不能为空");
         }
 
         UserFavorite userFavorite = UserFavorite.builder()
                 .userId(tokenUserId)
                 .productId(addFavoriteDTO.getProductId())
-                .productName(product.getName())
-                .productImage(product.getMainImage())
+                .productName(productName)
+                .productImage(productImage)
+                .productPrice(productPrice)
                 .build();
 
         int rows = userFavoriteMapper.insert(userFavorite);
@@ -82,15 +98,16 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
             throw new BusinessException(500, "收藏失败，请稍后重试");
         }
 
-        log.info("收藏成功: userId={}, productId={}",
-                tokenUserId, addFavoriteDTO.getProductId());
+        log.info("收藏成功: userId={}, productId={}, productName={}",
+                tokenUserId, addFavoriteDTO.getProductId(), productName);
 
         return FavoriteIdVO.builder()
                 .favoriteId(userFavorite.getId())
                 .userId(String.valueOf(tokenUserId))
                 .productId(addFavoriteDTO.getProductId())
-                .productName(product.getName())
-                .mainImage(product.getMainImage())
+                .productName(productName)
+                .mainImage(productImage)
+                .productPrice(productPrice)
                 .favoritedAt(userFavorite.getCreatedAt())
                 .build();
     }
@@ -172,6 +189,7 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
                 .productId(favorite.getProductId())
                 .productName(favorite.getProductName())
                 .mainImage(favorite.getProductImage())
+                .productPrice(favorite.getProductPrice())
                 .favoritedAt(favorite.getCreatedAt())
                 .build();
     }

@@ -18,4 +18,12 @@ public interface UserSearchRecordMapper {
     long countByUserId(@Param("userId") Long userId);
 
     int deleteByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
+
+    /**
+     * 删除用户所有浏览历史
+     *
+     * @param userId 用户ID
+     * @return 删除的记录数
+     */
+    int deleteAllByUserId(@Param("userId") Long userId);
 }

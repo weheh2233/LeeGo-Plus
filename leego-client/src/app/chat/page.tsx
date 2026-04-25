@@ -3,10 +3,12 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Send, Trash2, MessageCircle, Sparkles, Loader2, Plus, ChevronLeft, ChevronRight, Clock } from 'lucide-react';
+import { Send, Trash2, MessageCircle, Sparkles, Loader2, Plus, ChevronLeft, ChevronRight, Clock, Home } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import Link from 'next/link';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 interface Message {
   id: string;
@@ -22,23 +24,6 @@ interface Conversation {
   createdAt: Date;
   updatedAt: Date;
 }
-
-// 智能助手系统提示词
-const SYSTEM_PROMPT = `你是理购AI购物助手，一个专业的智能购物顾问。你的职责是：
-
-1. **商品推荐**：根据用户需求推荐合适的商品
-2. **价格分析**：分析不同平台的价格差异，帮助用户找到最优价格
-3. **购物建议**：提供专业的购物决策建议
-4. **风险提示**：提醒用户可能遇到的购物风险（如假货、价格陷阱等）
-5. **产品对比**：对比同类产品的优缺点
-
-请用友好、专业的方式回答用户的问题。如果用户询问商品相关问题，可以引导用户使用搜索功能查找具体商品。
-
-回答时：
-- 保持简洁明了
-- 使用有序列表或无序列表增强可读性
-- 适当使用 emoji 增加趣味性（但不要过度）
-- 如果不确定某些信息，明确告知用户`;
 
 export default function ChatPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -193,8 +178,9 @@ export default function ChatPage() {
             const trimmedLine = line.trim();
             // 处理SSE格式的 data: 前缀
             if (trimmedLine.startsWith('data:')) {
-              const data = trimmedLine.substring(5).trim();
-              if (data) {
+              // 只去掉 'data:' 前缀，保留原始内容（包括换行符）
+              const data = trimmedLine.substring(5);
+              if (data !== '') {
                 fullContent += data;
                 
                 // 实时更新消息内容
@@ -294,14 +280,21 @@ export default function ChatPage() {
       >
         <div className={cn('flex flex-col h-full', !isSidebarOpen && 'hidden')}>
           {/* 新建对话按钮 */}
-          <div className="p-4 border-b border-slate-100">
+          <div className="p-4 border-b border-slate-100 flex justify-between items-center">
             <Button
               onClick={createNewConversation}
-              className="w-full justify-start gap-2 bg-[#1677ff] hover:bg-[#0958d9]"
+              className="w-[calc(100%-40px)] justify-start gap-2 bg-[#1677ff] hover:bg-[#0958d9]"
             >
               <Plus className="w-4 h-4" />
               新建对话
             </Button>
+            <Link
+              href="/"
+              className="p-2 rounded-lg hover:bg-slate-100 transition-colors"
+              title="返回首页"
+            >
+              <Home className="w-5 h-5 text-slate-600" />
+            </Link>
           </div>
 
           {/* 会话列表 */}
@@ -360,7 +353,17 @@ export default function ChatPage() {
       </button>
 
       {/* 主对话区域 */}
-      <main className="flex-1 flex flex-col max-w-4xl mx-auto w-full">
+      <main className="flex-1 flex flex-col max-w-4xl mx-auto w-full relative">
+        {/* 返回首页按钮 */}
+        <div className="absolute top-4 right-4 z-10">
+          <Link
+            href="/"
+            className="flex items-center gap-1 px-3 py-2 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
+          >
+            <Home className="w-4 h-4" />
+            <span className="text-sm">首页</span>
+          </Link>
+        </div>
         {activeConversation && activeConversation.messages.length > 0 ? (
           <>
             {/* 消息列表 */}
@@ -404,8 +407,32 @@ export default function ChatPage() {
                           : 'bg-white border border-slate-200 text-slate-800 rounded-tl-sm shadow-sm'
                       )}
                     >
-                      <div className="whitespace-pre-wrap text-sm leading-relaxed">
-                        {message.content}
+                      <div className="text-sm leading-relaxed markdown-content">
+                        {message.role === 'assistant' && message.content ? (
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            components={{
+                              // 自定义样式
+                              p: ({ children }) => <p className="mb-3 last:mb-0 min-h-[1.5em]">{children}</p>,
+                              ul: ({ children }) => <ul className="list-none mb-3 space-y-2 pl-2">{children}</ul>,
+                              ol: ({ children }) => <ol className="list-none mb-3 space-y-2 pl-2">{children}</ol>,
+                              li: ({ children }) => (
+                                <li className="flex items-start gap-2 ml-2">
+                                  <span className="text-[#1677ff] mt-1 flex-shrink-0">•</span>
+                                  <span>{children}</span>
+                                </li>
+                              ),
+                              strong: ({ children }) => <strong className="font-semibold text-[#1677ff]">{children}</strong>,
+                              h1: ({ children }) => <h1 className="text-lg font-bold mb-3 mt-4">{children}</h1>,
+                              h2: ({ children }) => <h2 className="text-base font-bold mb-3 mt-3">{children}</h2>,
+                              h3: ({ children }) => <h3 className="text-sm font-bold mb-2 mt-2">{children}</h3>,
+                            }}
+                          >
+                            {message.content}
+                          </ReactMarkdown>
+                        ) : (
+                          <span className="whitespace-pre-wrap">{message.content}</span>
+                        )}
                         {message.role === 'assistant' && message.content === '' && (
                           <span className="inline-flex gap-1">
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -481,23 +508,6 @@ export default function ChatPage() {
                   <span className="text-sm text-slate-700">{question}</span>
                 </button>
               ))}
-            </div>
-
-            {/* 功能入口 */}
-            <div className="flex gap-4 mt-8">
-              <Link
-                href="/search"
-                className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg hover:border-[#1677ff] transition-colors"
-              >
-                <span className="text-sm text-slate-600">搜索商品</span>
-              </Link>
-              <Link
-                href="/analyze"
-                className="flex items-center gap-2 px-4 py-2 bg-[#1677ff] text-white rounded-lg hover:bg-[#0958d9] transition-colors"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span className="text-sm">AI深度分析</span>
-              </Link>
             </div>
 
             {/* 输入框 */}

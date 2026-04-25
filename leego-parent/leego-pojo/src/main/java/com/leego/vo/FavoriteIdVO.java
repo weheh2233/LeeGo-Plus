@@ -4,6 +4,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -29,6 +30,9 @@ public class FavoriteIdVO implements Serializable {
 
     /** 商品图片URL */
     private String mainImage;
+
+    /** 商品价格 */
+    private BigDecimal productPrice;
 
     /** 收藏时间 */
     private LocalDateTime favoritedAt;

@@ -537,7 +537,7 @@ function CategoryContent() {
                 >
                   <div className="relative h-48 bg-slate-100 overflow-hidden">
                     <Image
-                      src={product.image || '/placeholder.svg'}
+                      src={product.image || '/default-product.png'}
                       alt={product.title}
                       fill
                       className="object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none"

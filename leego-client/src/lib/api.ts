@@ -81,8 +81,15 @@ export const analyzeProduct = async (data: ProductAnalyzeRequest, signal?: Abort
 };
 
 // 用户数据相关API
-export const getFavoriteList = async (): Promise<ApiResponse<PageResult<FavoriteItem>>> => {
-  return apiClient.request<PageResult<FavoriteItem>>('/favorite/list', {
+export const getFavoriteList = async (pageNum?: number, pageSize?: number): Promise<ApiResponse<PageResult<FavoriteItem>>> => {
+  const params = new URLSearchParams();
+  if (pageNum) params.append('pageNum', pageNum.toString());
+  if (pageSize) params.append('pageSize', pageSize.toString());
+  
+  const queryString = params.toString();
+  const url = queryString ? `/favorite/list?${queryString}` : '/favorite/list';
+  
+  return apiClient.request<PageResult<FavoriteItem>>(url, {
     method: 'GET',
     requireAuth: true,
   });
@@ -103,8 +110,15 @@ export const removeFavorite = async (favoriteId: number): Promise<ApiResponse<nu
   });
 };
 
-export const getHistoryList = async (): Promise<ApiResponse<PageResult<HistoryItem>>> => {
-  return apiClient.request<PageResult<HistoryItem>>('/history/browse', {
+export const getHistoryList = async (pageNum?: number, pageSize?: number): Promise<ApiResponse<PageResult<HistoryItem>>> => {
+  const params = new URLSearchParams();
+  if (pageNum) params.append('pageNum', pageNum.toString());
+  if (pageSize) params.append('pageSize', pageSize.toString());
+  
+  const queryString = params.toString();
+  const url = queryString ? `/history/browse?${queryString}` : '/history/browse';
+  
+  return apiClient.request<PageResult<HistoryItem>>(url, {
     method: 'GET',
     requireAuth: true,
   });
@@ -112,6 +126,13 @@ export const getHistoryList = async (): Promise<ApiResponse<PageResult<HistoryIt
 
 export const removeHistory = async (historyId: number): Promise<ApiResponse<null>> => {
   return apiClient.request<null>('/history/browse/' + historyId, {
+    method: 'DELETE',
+    requireAuth: true,
+  });
+};
+
+export const clearAllHistory = async (): Promise<ApiResponse<null>> => {
+  return apiClient.request<null>('/history/browse/clear', {
     method: 'DELETE',
     requireAuth: true,
   });

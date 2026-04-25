@@ -34,4 +34,9 @@
         WHERE id = #{id} AND user_id = #{userId}
     </delete>
 
+    <delete id="deleteAllByUserId">
+        DELETE FROM user_search_record
+        WHERE user_id = #{userId}
+    </delete>
+
 </mapper>

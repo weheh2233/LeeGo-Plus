@@ -187,9 +187,12 @@ export type ProductAnalyzeResponse = AnalysisResult[];
 // 收藏商品项
 export interface FavoriteItem {
   favoriteId: number;
+  userId?: string;
   productId: number;
   productName: string;
-  productImage: string;
+  mainImage?: string;  // 后端返回的字段名
+  productImage?: string;  // 兼容旧代码
+  productPrice?: number;
   favoritedAt: string;
 }
 
@@ -197,15 +200,18 @@ export interface FavoriteItem {
 export interface AddFavoriteRequest {
   productId: number;
   productName: string;
+  productPrice: number;
   productImage: string;
   userId: string;
 }
 
 // 浏览历史项
 export interface HistoryItem {
-  historyId: number;
+  id?: number;  // 后端返回的字段名
+  historyId?: number;  // 兼容旧代码
   userId: string;
   msg: string;
+  resultProductIds?: string;  // 后端返回的字段
   viewedAt: string;
 }
 
