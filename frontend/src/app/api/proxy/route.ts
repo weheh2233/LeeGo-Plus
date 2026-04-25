@@ -1,0 +1,180 @@
+import { NextRequest } from 'next/server';
+
+// 后端API基础URL - 恢复包含版本前缀
+const BACKEND_API_BASE_URL = 'http://localhost:8080/api/v1';
+
+export async function GET(request: NextRequest) {
+  try {
+    // 从请求URL中提取API路径
+    const { searchParams } = new URL(request.url);
+    const apiPath = searchParams.get('path');
+    
+    if (!apiPath) {
+      return Response.json({ error: 'API path is required' }, { status: 400 });
+    }
+    
+    // 构建后端API URL
+    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    
+    // 提取认证token
+    const authHeader = request.headers.get('authorization');
+    
+    // 转发请求到后端
+    const response = await fetch(backendUrl, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authHeader && { 'Authorization': authHeader })
+      },
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.text();
+      throw new Error(`Backend error: ${response.status} - ${errorData}`);
+    }
+    
+    const data = await response.json();
+    
+    return Response.json(data);
+  } catch (error: any) {
+    console.error('API proxy GET error:', error);
+    return Response.json(
+      { error: error.message || 'Failed to fetch data from backend' }, 
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    // 从请求URL中提取API路径
+    const { searchParams } = new URL(request.url);
+    const apiPath = searchParams.get('path');
+    
+    if (!apiPath) {
+      return Response.json({ error: 'API path is required' }, { status: 400 });
+    }
+    
+    // 从请求体中获取数据
+    const body = await request.json();
+    
+    // 构建后端API URL
+    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    
+    // 提取认证token
+    const authHeader = request.headers.get('authorization');
+    
+    // 转发请求到后端
+    const response = await fetch(backendUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authHeader && { 'Authorization': authHeader })
+      },
+      body: JSON.stringify(body),
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.text();
+      throw new Error(`Backend error: ${response.status} - ${errorData}`);
+    }
+    
+    const data = await response.json();
+    
+    return Response.json(data);
+  } catch (error: any) {
+    console.error('API proxy POST error:', error);
+    return Response.json(
+      { error: error.message || 'Failed to send data to backend' }, 
+      { status: 500 }
+    );
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    // 从请求URL中提取API路径
+    const { searchParams } = new URL(request.url);
+    const apiPath = searchParams.get('path');
+    
+    if (!apiPath) {
+      return Response.json({ error: 'API path is required' }, { status: 400 });
+    }
+    
+    // 从请求体中获取数据
+    const body = await request.json();
+    
+    // 构建后端API URL
+    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    
+    // 提取认证token
+    const authHeader = request.headers.get('authorization');
+    
+    // 转发请求到后端
+    const response = await fetch(backendUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authHeader && { 'Authorization': authHeader })
+      },
+      body: JSON.stringify(body),
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.text();
+      throw new Error(`Backend error: ${response.status} - ${errorData}`);
+    }
+    
+    const data = await response.json();
+    
+    return Response.json(data);
+  } catch (error: any) {
+    console.error('API proxy PUT error:', error);
+    return Response.json(
+      { error: error.message || 'Failed to update data on backend' }, 
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    // 从请求URL中提取API路径
+    const { searchParams } = new URL(request.url);
+    const apiPath = searchParams.get('path');
+    
+    if (!apiPath) {
+      return Response.json({ error: 'API path is required' }, { status: 400 });
+    }
+    
+    // 构建后端API URL
+    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    
+    // 提取认证token
+    const authHeader = request.headers.get('authorization');
+    
+    // 转发请求到后端
+    const response = await fetch(backendUrl, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authHeader && { 'Authorization': authHeader })
+      },
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.text();
+      throw new Error(`Backend error: ${response.status} - ${errorData}`);
+    }
+    
+    const data = await response.json();
+    
+    return Response.json(data);
+  } catch (error: any) {
+    console.error('API proxy DELETE error:', error);
+    return Response.json(
+      { error: error.message || 'Failed to delete data on backend' }, 
+      { status: 500 }
+    );
+  }
+}

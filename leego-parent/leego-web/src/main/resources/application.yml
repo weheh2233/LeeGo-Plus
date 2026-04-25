@@ -1,0 +1,83 @@
+server:
+  port: 8080
+  servlet:
+    encoding:
+      enabled: true
+      force: true
+      charset: UTF-8
+
+spring:
+  application:
+    name: leego
+  datasource:
+    url: jdbc:mysql://localhost:3307/leego?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
+    username: root
+    password: 1234
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  ai:
+    vectorstore:
+      redis:
+        initialize-schema: true
+        index-name: custom-index
+        prefix: custom-prefix
+
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY}
+      chat:
+        options:
+          model: qwen-plus
+        embedding:
+          options:
+            model: text-embedding-v4
+
+  data:
+    redis:
+      # Redis服务器地址
+      host: localhost
+      # Redis服务器端口
+      port: 6378
+      # Redis服务器密码
+      password: "123456"
+      # 使用的数据库索引（0-15，默认0）
+      database: 7
+      # 连接超时时间
+      timeout: 3000ms
+      lettuce:
+        pool:
+          # 连接池最大活跃连接数
+          max-active: 8
+          # 连接池最大空闲连接数
+          max-idle: 8
+          # 连接池最小空闲连接数
+          min-idle: 0
+          # 连接池最大阻塞等待时间（-1表示无限制）
+          max-wait: -1ms
+
+
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  type-aliases-package: com.leego.entity
+  configuration:
+    map-underscore-to-camel-case: true #意思是query结果中的下划线字段会自动映射为驼峰命名字段
+
+
+leego:
+  jwt:
+    # JWT签名密钥
+    secret-key: leego-secret-key-for-jwt-token-generation-2026
+    # Token有效期（毫秒），当前为7天
+    ttl: 604800000
+    # Token在请求头中的名称
+    token-name: Authorization
+
+
+
+
+
+
+
+
+
+
