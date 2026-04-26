@@ -11,8 +11,7 @@ import {
   TrendingUp, 
   AlertTriangle, 
   Shield, 
-  Users, 
-  Star,
+  Users,
   CheckCircle2,
   XCircle,
   Clock,
@@ -276,13 +275,6 @@ export default function AnalyzePage() {
                         <p className="text-emerald-800">{result.zero_cost_alternative}</p>
                       </div>
                     )}
-                    
-                    <div className="pt-4 border-t border-gray-100">
-                      <Button className="w-full">
-                        <Star className="w-4 h-4 mr-2" />
-                        添加收藏
-                      </Button>
-                    </div>
                   </div>
                 ))}
                 {!results || results.length === 0 ? (

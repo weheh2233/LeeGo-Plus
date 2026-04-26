@@ -13,7 +13,6 @@ import { toast } from 'sonner';
 
 const NAV_ITEMS = [
   { href: '/', label: '首页' },
-  { href: '/search', label: '搜索' },
   { href: '/chat', label: '理购AI分析助手', icon: Sparkles },
   { href: '/favorites', label: '收藏' },
   { href: '/history', label: '历史' },
@@ -48,6 +47,7 @@ export default function Header() {
       router.push(`/search?keyword=${encodeURIComponent(searchKeyword.trim())}`);
       setSearchKeyword('');
       setIsSearchOpen(false);
+      setIsMobileMenuOpen(false);
     }
   };
 

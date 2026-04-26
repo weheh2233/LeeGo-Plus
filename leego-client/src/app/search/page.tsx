@@ -42,7 +42,7 @@ export default function SearchPage() {
         userId: user?.userId?.toString() || '',
         keyword,
         ...(budgetParam && { budget: parseFloat(budgetParam) }),  // 只有在budgetParam存在时才添加
-        gender: "男", // 可以根据用户信息动态设置
+        gender: user?.gender === 1 ? "女" : "男", // 根据用户信息动态设置性别
       };
 
       const response = await searchProducts(requestData, controller.signal);
@@ -93,7 +93,8 @@ export default function SearchPage() {
   }, [performSearch, keyword, budgetParam]);
 
   const handleAnalyze = (product: Product) => {
-    router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([product]))}&budget=${budgetParam}&gender=男`);
+    const gender = user?.gender === 1 ? "女" : "男";
+    router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([product]))}&budget=${budgetParam}&gender=${gender}`);
   };
 
   const handleAddFavorite = async (product: Product) => {
@@ -110,11 +111,25 @@ export default function SearchPage() {
       // 生成基于商品名称的唯一ID（因为RAG返回的商品没有ID）
       const productId = generateProductId(product.name);
       
+      console.log('📦 准备收藏商品:', {
+        productId,
+        productName: product.name,
+        productPrice: minPrice,
+        productImage: product.img || "/default-product.png",
+        productPlatforms: product.platforms,
+        userId: user.userId.toString()
+      });
+      
       const response = await addFavorite({
         productId: productId,
         productName: product.name,
         productPrice: minPrice,
         productImage: product.img || "/default-product.png",  // 使用默认商品图片
+        productPlatforms: product.platforms.map(platform => ({
+          platform: platform.platform,
+          shopName: platform.shopName,
+          price: platform.price
+        })),
         userId: user.userId.toString(),
       });
 

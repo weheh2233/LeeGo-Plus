@@ -105,11 +105,11 @@ export default function FavoritesPage() {
       return;
     }
     
-    // 将收藏的商品数据转换为分析页面所需的格式
+    // 将收藏的商品数据转换为分析页面所需的格式，包含完整的平台价格信息
     const productData = {
       name: product.productName,
       img: product.mainImage || product.productImage,
-      platforms: [] // 这里可能需要填充实际的价格信息
+      platforms: product.productPlatforms || [] // 使用实际的平台的格信息
     };
     
     router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([productData]))}`);
@@ -219,6 +219,26 @@ export default function FavoritesPage() {
                     {item.productPrice && (
                       <div className="flex items-center mb-2">
                         <span className="text-lg font-bold text-red-500">¥{item.productPrice}</span>
+                      </div>
+                    )}
+                    
+                    {/* 平台价格信息展示 */}
+                    {item.productPlatforms && item.productPlatforms.length > 0 && (
+                      <div className="space-y-2 mb-4">
+                        {item.productPlatforms.slice(0, 3).map((platform, idx) => (
+                          <div key={idx} className="flex justify-between items-center text-sm">
+                            <div>
+                              <span className="text-gray-600">{platform.platform}</span>
+                              <p className="text-xs text-gray-500 truncate max-w-[100px]">{platform.shopName}</p>
+                            </div>
+                            <span className="font-medium">¥{platform.price}</span>
+                          </div>
+                        ))}
+                        {item.productPlatforms.length > 3 && (
+                          <div className="text-center text-sm text-gray-500">
+                            等 {item.productPlatforms.length} 个平台
+                          </div>
+                        )}
                       </div>
                     )}
                     

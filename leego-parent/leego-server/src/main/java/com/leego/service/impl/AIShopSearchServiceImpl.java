@@ -202,8 +202,8 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
             // VectorStore会自动使用配置的text-embedding-v4模型将queryText向量化，然后与商品向量进行相似度匹配
             SearchRequest searchRequest = SearchRequest.builder()
                     .query(queryText)
-                    .topK(12)  // 召回候选商品数量
-                    .similarityThreshold(0.8)  // 设置相似度阈值，过滤不相关的商品
+                    .topK(3)  // 召回候选商品数量
+                    .similarityThreshold(0.7)  // 设置相似度阈值，过滤不相关的商品
                     .build();
 
             List<Document> results = vectorStore.similaritySearch(searchRequest);

@@ -66,6 +66,7 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
         String productName = addFavoriteDTO.getProductName();
         String productImage = addFavoriteDTO.getProductImage();
         java.math.BigDecimal productPrice = addFavoriteDTO.getProductPrice();
+        List<AddFavoriteDTO.PlatformPriceDTO> productPlatforms = addFavoriteDTO.getProductPlatforms();
         
         // 验证必填字段
         if (productPrice == null) {
@@ -82,6 +83,21 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
             log.warn("商品图片不能为空: productId={}", addFavoriteDTO.getProductId());
             throw new BusinessException(400, "商品图片不能为空");
         }
+        
+        // 验证平台价格信息
+        if (productPlatforms == null || productPlatforms.isEmpty()) {
+            log.warn("商品平台价格信息不能为空: productId={}", addFavoriteDTO.getProductId());
+            throw new BusinessException(400, "商品平台价格信息不能为空");
+        }
+
+        // 将 DTO 转换为实体类的内部类
+        List<UserFavorite.PlatformPriceInfo> platformPriceInfos = productPlatforms.stream()
+                .map(dto -> UserFavorite.PlatformPriceInfo.builder()
+                        .platform(dto.getPlatform())
+                        .shopName(dto.getShopName())
+                        .price(dto.getPrice())
+                        .build())
+                .collect(Collectors.toList());
 
         UserFavorite userFavorite = UserFavorite.builder()
                 .userId(tokenUserId)
@@ -89,6 +105,7 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
                 .productName(productName)
                 .productImage(productImage)
                 .productPrice(productPrice)
+                .productPlatforms(platformPriceInfos)
                 .build();
 
         int rows = userFavoriteMapper.insert(userFavorite);
@@ -183,6 +200,18 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
      * @return 收藏VO
      */
     private FavoriteIdVO convertToFavoriteVO(UserFavorite favorite) {
+        // 将实体的 PlatformPriceInfo 转换为 VO 的 PlatformPriceVO
+        List<FavoriteIdVO.PlatformPriceVO> platformPriceVOs = null;
+        if (favorite.getProductPlatforms() != null && !favorite.getProductPlatforms().isEmpty()) {
+            platformPriceVOs = favorite.getProductPlatforms().stream()
+                    .map(info -> FavoriteIdVO.PlatformPriceVO.builder()
+                            .platform(info.getPlatform())
+                            .shopName(info.getShopName())
+                            .price(info.getPrice())
+                            .build())
+                    .collect(Collectors.toList());
+        }
+
         return FavoriteIdVO.builder()
                 .favoriteId(favorite.getId())
                 .userId(String.valueOf(favorite.getUserId()))
@@ -190,6 +219,7 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
                 .productName(favorite.getProductName())
                 .mainImage(favorite.getProductImage())
                 .productPrice(favorite.getProductPrice())
+                .productPlatforms(platformPriceVOs)
                 .favoritedAt(favorite.getCreatedAt())
                 .build();
     }

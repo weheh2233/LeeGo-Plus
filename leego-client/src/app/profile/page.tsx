@@ -18,7 +18,6 @@ import {
   Lock, 
   Heart, 
   History, 
-  Settings, 
   Edit, 
   Save, 
   X,
@@ -176,7 +175,8 @@ export default function ProfilePage() {
         setEditingField(null);
         setTempValues({});
       } else {
-        console.error('❌ 修改失败，响应码:', response.code, '消息:', response.message);
+        // 业务校验失败（如邮箱已被占用），使用 warn 而不是 error
+        console.warn('⚠️ 业务校验失败，响应码:', response.code, '消息:', response.message);
         toast.error(response.message || "修改失败");
       }
     } catch (error) {
@@ -347,14 +347,6 @@ export default function ProfilePage() {
                     >
                       <History className="w-4 h-4 mr-2" />
                       浏览历史
-                    </Button>
-                    <Button 
-                      variant="outline" 
-                      className="w-full" 
-                      onClick={() => router.push("/settings")}
-                    >
-                      <Settings className="w-4 h-4 mr-2" />
-                      设置
                     </Button>
                     <Button 
                       variant="destructive" 

@@ -196,6 +196,7 @@ export interface FavoriteItem {
   mainImage?: string;  // 后端返回的字段名
   productImage?: string;  // 兼容旧代码
   productPrice?: number;
+  productPlatforms?: PlatformPrice[];  // 商品在各平台的价格信息列表
   favoritedAt: string;
 }
 
@@ -205,6 +206,7 @@ export interface AddFavoriteRequest {
   productName: string;
   productPrice: number;
   productImage: string;
+  productPlatforms: PlatformPrice[];  // 商品在各平台的价格信息列表
   userId: string;
 }
 

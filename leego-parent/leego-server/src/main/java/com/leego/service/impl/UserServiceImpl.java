@@ -77,7 +77,7 @@ public class UserServiceImpl implements UserService {
         User user = findUserByAccount(loginDTO.getAccount());
         
         if (user == null) {
-            throw new BusinessException(ACCOUNT_PASSWORD_ERROR);
+            throw new BusinessException(400, ACCOUNT_PASSWORD_ERROR);
         }
         
         if (user.getStatus() == 0) {
@@ -86,7 +86,7 @@ public class UserServiceImpl implements UserService {
         
         String encryptedPassword = encryptPassword(loginDTO.getPassword());
         if (!encryptedPassword.equals(user.getPasswordHash())) {
-            throw new BusinessException(ACCOUNT_PASSWORD_ERROR);
+            throw new BusinessException(400, ACCOUNT_PASSWORD_ERROR);
         }
         
         return generateLoginVO(user);
@@ -104,7 +104,7 @@ public class UserServiceImpl implements UserService {
         }
         
         if (!smsCodeUtil.verifyCode(loginDTO.getAccount(), loginDTO.getSmsCode())) {
-            throw new BusinessException(SMS_CODE_ERROR);
+            throw new BusinessException(400, SMS_CODE_ERROR);
         }
         
         User user = userMapper.selectByPhone(loginDTO.getAccount());
@@ -356,6 +356,12 @@ public class UserServiceImpl implements UserService {
 
         // 更新手机号
         if (updateDTO.getPhone() != null && !updateDTO.getPhone().isEmpty()) {
+            // 检查手机号是否已被其他用户绑定
+            User existUser = userMapper.selectByPhone(updateDTO.getPhone());
+            if (existUser != null && !existUser.getId().equals(userId)) {
+                throw new BusinessException(400, PHONE_ALREADY_BOUND);
+            }
+            
             log.info("✏️ 更新手机号: {} -> {}", user.getPhone(), updateDTO.getPhone());
             user.setPhone(updateDTO.getPhone());
             hasUpdate = true;
@@ -363,6 +369,12 @@ public class UserServiceImpl implements UserService {
 
         // 更新邮箱
         if (updateDTO.getEmail() != null && !updateDTO.getEmail().isEmpty()) {
+            // 检查邮箱是否已被其他用户绑定
+            User existUser = userMapper.selectByEmail(updateDTO.getEmail());
+            if (existUser != null && !existUser.getId().equals(userId)) {
+                throw new BusinessException(400, EMAIL_ALREADY_BOUND);
+            }
+            
             log.info("✏️ 更新邮箱: {} -> {}", user.getEmail(), updateDTO.getEmail());
             user.setEmail(updateDTO.getEmail());
             hasUpdate = true;
@@ -423,7 +435,7 @@ public class UserServiceImpl implements UserService {
 
         // 校验两次输入的新密码是否一致
         if (!changePasswordDTO.getNewPassword().equals(changePasswordDTO.getConfirmPassword())) {
-            throw new BusinessException(PASSWORD_NOT_MATCH);
+            throw new BusinessException(400, PASSWORD_NOT_MATCH);
         }
 
         // 查询用户信息
@@ -435,7 +447,7 @@ public class UserServiceImpl implements UserService {
         // 验证旧密码是否正确
         String encryptedOldPassword = encryptPassword(changePasswordDTO.getOldPassword());
         if (!encryptedOldPassword.equals(user.getPasswordHash())) {
-            throw new BusinessException(OLD_PASSWORD_ERROR);
+            throw new BusinessException(400, OLD_PASSWORD_ERROR);
         }
 
         // 加密新密码并更新
@@ -465,7 +477,7 @@ public class UserServiceImpl implements UserService {
 
         // 验证短信验证码
         if (!smsCodeUtil.verifyCode(resetPasswordDTO.getPhone(), resetPasswordDTO.getSmsCode())) {
-            throw new BusinessException(SMS_CODE_ERROR);
+            throw new BusinessException(400, SMS_CODE_ERROR);
         }
 
         // 查询用户信息
@@ -527,7 +539,7 @@ public class UserServiceImpl implements UserService {
         // 检查手机号是否已被其他用户绑定
         User existUser = userMapper.selectByPhone(phone);
         if (existUser != null && !existUser.getId().equals(userId)) {
-            throw new BusinessException(PHONE_ALREADY_BOUND);
+            throw new BusinessException(400, PHONE_ALREADY_BOUND);
         }
 
         // 更新用户手机号
@@ -554,7 +566,7 @@ public class UserServiceImpl implements UserService {
         // 检查邮箱是否已被其他用户绑定
         User existUser = userMapper.selectByEmail(email);
         if (existUser != null && !existUser.getId().equals(userId)) {
-            throw new BusinessException(EMAIL_ALREADY_BOUND);
+            throw new BusinessException(400, EMAIL_ALREADY_BOUND);
         }
 
         // 更新用户邮箱
@@ -586,7 +598,7 @@ public class UserServiceImpl implements UserService {
         // 验证密码确认身份
         String encryptedPassword = encryptPassword(password);
         if (!encryptedPassword.equals(user.getPasswordHash())) {
-            throw new BusinessException(ACCOUNT_PASSWORD_ERROR);
+            throw new BusinessException(400, ACCOUNT_PASSWORD_ERROR);
         }
 
         // 物理删除用户数据

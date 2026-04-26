@@ -149,13 +149,19 @@ CREATE TABLE `user_search_record` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户搜索记录表';
 
 CREATE TABLE `user_favorite` (
+                                 `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '收藏记录ID',
                                  `user_id` BIGINT UNSIGNED NOT NULL COMMENT '用户ID',
-                                 `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID',
-                                 `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-                                 PRIMARY KEY (`user_id`, `product_id`),
+                                 `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID（哈希生成，用于RAG检索）',
+                                 `product_name` VARCHAR(200) NOT NULL COMMENT '商品名称快照',
+                                 `product_image` VARCHAR(500) COMMENT '商品图片URL快照',
+                                 `product_price` DECIMAL(10,2) COMMENT '商品价格快照（最低价）',
+                                 `product_platforms` JSON COMMENT '商品在各平台的价格信息列表（JSON数组）',
+                                 `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '收藏时间',
                                  FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE,
-                                 FOREIGN KEY (`product_id`) REFERENCES `product`(`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户收藏表';
+                                 INDEX `idx_user_id` (`user_id`),
+                                 INDEX `idx_product_id` (`product_id`),
+                                 UNIQUE KEY `uk_user_product` (`user_id`, `product_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户收藏表（商品快照模式）';
 
 CREATE TABLE `user_feedback` (
                                  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID',
@@ -185,12 +191,13 @@ CREATE TABLE `operation_log` (
                                  INDEX `idx_admin` (`admin_id`),
                                  INDEX `idx_type` (`operation_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志表';
-INSERT INTO user (username, phone, email, password_hash, avatar_url, role, status, created_at, updated_at)
+INSERT INTO user (username, phone, email, password_hash, gender, avatar_url, role, status, created_at, updated_at)
 VALUES (
            'testuser',
            '13800138000',
            'test@example.com',
            '25d55ad283aa400af464c76d713c07ad',  -- MD5('12345678') 的结果
+           0,  -- 性别: 0未知
            'https://cdn.example.com/default-avatar.png',
            0,
            1,

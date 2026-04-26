@@ -1,0 +1,566 @@
+[
+  {
+    "id": "1",
+    "name": "路易威登_LV Trainer 高帮运动鞋",
+    "brand": "路易威登",
+    "category": "运动鞋",
+    "image": "",
+    "prices": {
+      "jd": 9800,
+      "taobao": 9500,
+      "pdd": 9200,
+      "douyin": 9400
+    },
+    "shops": {
+      "jd": "LV京东官方旗舰店",
+      "taobao": "路易威登官方旗舰店",
+      "pdd": "LV官方旗舰店",
+      "douyin": "路易威登官方旗舰店"
+    }
+  },
+  {
+    "id": "2",
+    "name": "古驰_Gucci Ace 蜜蜂刺绣小白鞋",
+    "brand": "古驰",
+    "category": "小白鞋",
+    "image": "",
+    "prices": {
+      "jd": 6500,
+      "taobao": 6200,
+      "pdd": 5900,
+      "douyin": 6100
+    },
+    "shops": {
+      "jd": "Gucci京东官方旗舰店",
+      "taobao": "古驰官方旗舰店",
+      "pdd": "Gucci官方旗舰店",
+      "douyin": "古驰官方旗舰店"
+    }
+  },
+  {
+    "id": "3",
+    "name": "迪奥_Dior B23 高帮帆布鞋",
+    "brand": "迪奥",
+    "category": "帆布鞋",
+    "image": "",
+    "prices": {
+      "jd": 7800,
+      "taobao": 7500,
+      "pdd": 7200,
+      "douyin": 7400
+    },
+    "shops": {
+      "jd": "Dior京东官方旗舰店",
+      "taobao": "迪奥官方旗舰店",
+      "pdd": "Dior官方旗舰店",
+      "douyin": "迪奥官方旗舰店"
+    }
+  },
+  {
+    "id": "4",
+    "name": "巴黎世家_Balenciaga Triple S 老爹鞋",
+    "brand": "巴黎世家",
+    "category": "老爹鞋",
+    "image": "",
+    "prices": {
+      "jd": 8500,
+      "taobao": 8200,
+      "pdd": 7900,
+      "douyin": 8100
+    },
+    "shops": {
+      "jd": "Balenciaga京东官方旗舰店",
+      "taobao": "巴黎世家官方旗舰店",
+      "pdd": "巴黎世家官方旗舰店",
+      "douyin": "巴黎世家官方旗舰店"
+    }
+  },
+  {
+    "id": "5",
+    "name": "耐克_Air Jordan 1 Retro High OG 芝加哥",
+    "brand": "耐克",
+    "category": "篮球鞋",
+    "image": "",
+    "prices": {
+      "jd": 1499,
+      "taobao": 1399,
+      "pdd": 1299,
+      "douyin": 1359
+    },
+    "shops": {
+      "jd": "NIKE京东官方旗舰店",
+      "taobao": "耐克官方旗舰店",
+      "pdd": "NIKE官方旗舰店",
+      "douyin": "耐克官方旗舰店"
+    }
+  },
+  {
+    "id": "6",
+    "name": "耐克_Air Jordan 4 Retro 白水泥",
+    "brand": "耐克",
+    "category": "篮球鞋",
+    "image": "",
+    "prices": {
+      "jd": 1599,
+      "taobao": 1499,
+      "pdd": 1399,
+      "douyin": 1459
+    },
+    "shops": {
+      "jd": "NIKE京东官方旗舰店",
+      "taobao": "耐克官方旗舰店",
+      "pdd": "NIKE官方旗舰店",
+      "douyin": "耐克官方旗舰店"
+    }
+  },
+  {
+    "id": "7",
+    "name": "耐克_Air Jordan 11 Retro Concord",
+    "brand": "耐克",
+    "category": "篮球鞋",
+    "image": "",
+    "prices": {
+      "jd": 1699,
+      "taobao": 1599,
+      "pdd": 1499,
+      "douyin": 1559
+    },
+    "shops": {
+      "jd": "NIKE京东官方旗舰店",
+      "taobao": "耐克官方旗舰店",
+      "pdd": "NIKE官方旗舰店",
+      "douyin": "耐克官方旗舰店"
+    }
+  },
+  {
+    "id": "8",
+    "name": "耐克_Air Force 1 Low 纯白",
+    "brand": "耐克",
+    "category": "板鞋",
+    "image": "",
+    "prices": {
+      "jd": 799,
+      "taobao": 749,
+      "pdd": 699,
+      "douyin": 729
+    },
+    "shops": {
+      "jd": "NIKE京东官方旗舰店",
+      "taobao": "耐克官方旗舰店",
+      "pdd": "NIKE官方旗舰店",
+      "douyin": "耐克官方旗舰店"
+    }
+  },
+  {
+    "id": "9",
+    "name": "耐克_Dunk Low 熊猫黑白",
+    "brand": "耐克",
+    "category": "板鞋",
+    "image": "",
+    "prices": {
+      "jd": 899,
+      "taobao": 849,
+      "pdd": 799,
+      "douyin": 829
+    },
+    "shops": {
+      "jd": "NIKE京东官方旗舰店",
+      "taobao": "耐克官方旗舰店",
+      "pdd": "NIKE官方旗舰店",
+      "douyin": "耐克官方旗舰店"
+    }
+  },
+  {
+    "id": "10",
+    "name": "耐克_Vaporfly Next% 2 竞速跑鞋",
+    "brand": "耐克",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 1599,
+      "taobao": 1499,
+      "pdd": 1399,
+      "douyin": 1459
+    },
+    "shops": {
+      "jd": "NIKE京东官方旗舰店",
+      "taobao": "耐克官方旗舰店",
+      "pdd": "NIKE官方旗舰店",
+      "douyin": "耐克官方旗舰店"
+    }
+  },
+  {
+    "id": "11",
+    "name": "阿迪达斯_Yeezy 350 V2 黑红字",
+    "brand": "阿迪达斯",
+    "category": "运动鞋",
+    "image": "",
+    "prices": {
+      "jd": 1899,
+      "taobao": 1799,
+      "pdd": 1699,
+      "douyin": 1759
+    },
+    "shops": {
+      "jd": "adidas京东官方旗舰店",
+      "taobao": "阿迪达斯官方旗舰店",
+      "pdd": "阿迪达斯官方旗舰店",
+      "douyin": "阿迪达斯官方旗舰店"
+    }
+  },
+  {
+    "id": "12",
+    "name": "阿迪达斯_Yeezy 500 骨白",
+    "brand": "阿迪达斯",
+    "category": "运动鞋",
+    "image": "",
+    "prices": {
+      "jd": 1999,
+      "taobao": 1899,
+      "pdd": 1799,
+      "douyin": 1859
+    },
+    "shops": {
+      "jd": "adidas京东官方旗舰店",
+      "taobao": "阿迪达斯官方旗舰店",
+      "pdd": "阿迪达斯官方旗舰店",
+      "douyin": "阿迪达斯官方旗舰店"
+    }
+  },
+  {
+    "id": "13",
+    "name": "阿迪达斯_Yeezy 700 V3 异形",
+    "brand": "阿迪达斯",
+    "category": "运动鞋",
+    "image": "",
+    "prices": {
+      "jd": 2099,
+      "taobao": 1999,
+      "pdd": 1899,
+      "douyin": 1959
+    },
+    "shops": {
+      "jd": "adidas京东官方旗舰店",
+      "taobao": "阿迪达斯官方旗舰店",
+      "pdd": "阿迪达斯官方旗舰店",
+      "douyin": "阿迪达斯官方旗舰店"
+    }
+  },
+  {
+    "id": "14",
+    "name": "阿迪达斯_UltraBoost 22 跑步鞋",
+    "brand": "阿迪达斯",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 1299,
+      "taobao": 1199,
+      "pdd": 1099,
+      "douyin": 1159
+    },
+    "shops": {
+      "jd": "adidas京东官方旗舰店",
+      "taobao": "阿迪达斯官方旗舰店",
+      "pdd": "阿迪达斯官方旗舰店",
+      "douyin": "阿迪达斯官方旗舰店"
+    }
+  },
+  {
+    "id": "15",
+    "name": "阿迪达斯_Samba OG 经典板鞋",
+    "brand": "阿迪达斯",
+    "category": "板鞋",
+    "image": "",
+    "prices": {
+      "jd": 899,
+      "taobao": 849,
+      "pdd": 799,
+      "douyin": 829
+    },
+    "shops": {
+      "jd": "adidas京东官方旗舰店",
+      "taobao": "阿迪达斯官方旗舰店",
+      "pdd": "阿迪达斯官方旗舰店",
+      "douyin": "阿迪达斯官方旗舰店"
+    }
+  },
+  {
+    "id": "16",
+    "name": "李宁_韦德之道10 篮球鞋",
+    "brand": "李宁",
+    "category": "篮球鞋",
+    "image": "",
+    "prices": {
+      "jd": 1299,
+      "taobao": 1199,
+      "pdd": 1099,
+      "douyin": 1159
+    },
+    "shops": {
+      "jd": "李宁京东官方旗舰店",
+      "taobao": "李宁官方旗舰店",
+      "pdd": "李宁官方旗舰店",
+      "douyin": "李宁官方旗舰店"
+    }
+  },
+  {
+    "id": "17",
+    "name": "李宁_驭帅14 䨻 篮球鞋",
+    "brand": "李宁",
+    "category": "篮球鞋",
+    "image": "",
+    "prices": {
+      "jd": 1199,
+      "taobao": 1099,
+      "pdd": 999,
+      "douyin": 1059
+    },
+    "shops": {
+      "jd": "李宁京东官方旗舰店",
+      "taobao": "李宁官方旗舰店",
+      "pdd": "李宁官方旗舰店",
+      "douyin": "李宁官方旗舰店"
+    }
+  },
+  {
+    "id": "18",
+    "name": "李宁_超轻21 跑步鞋",
+    "brand": "李宁",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 599,
+      "taobao": 569,
+      "pdd": 539,
+      "douyin": 559
+    },
+    "shops": {
+      "jd": "李宁京东官方旗舰店",
+      "taobao": "李宁官方旗舰店",
+      "pdd": "李宁官方旗舰店",
+      "douyin": "李宁官方旗舰店"
+    }
+  },
+  {
+    "id": "19",
+    "name": "李宁_赤兔6 Pro 跑步鞋",
+    "brand": "李宁",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 399,
+      "taobao": 379,
+      "pdd": 359,
+      "douyin": 369
+    },
+    "shops": {
+      "jd": "李宁京东官方旗舰店",
+      "taobao": "李宁官方旗舰店",
+      "pdd": "李宁官方旗舰店",
+      "douyin": "李宁官方旗舰店"
+    }
+  },
+  {
+    "id": "20",
+    "name": "李宁_越影2 跑步鞋",
+    "brand": "李宁",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 299,
+      "taobao": 279,
+      "pdd": 259,
+      "douyin": 269
+    },
+    "shops": {
+      "jd": "李宁京东官方旗舰店",
+      "taobao": "李宁官方旗舰店",
+      "pdd": "李宁官方旗舰店",
+      "douyin": "李宁官方旗舰店"
+    }
+  },
+  {
+    "id": "21",
+    "name": "安踏_KT8 克莱汤普森篮球鞋",
+    "brand": "安踏",
+    "category": "篮球鞋",
+    "image": "",
+    "prices": {
+      "jd": 899,
+      "taobao": 849,
+      "pdd": 799,
+      "douyin": 829
+    },
+    "shops": {
+      "jd": "安踏京东官方旗舰店",
+      "taobao": "安踏官方旗舰店",
+      "pdd": "安踏官方旗舰店",
+      "douyin": "安踏官方旗舰店"
+    }
+  },
+  {
+    "id": "22",
+    "name": "安踏_KT9 篮球鞋",
+    "brand": "安踏",
+    "category": "篮球鞋",
+    "image": "",
+    "prices": {
+      "jd": 999,
+      "taobao": 949,
+      "pdd": 899,
+      "douyin": 929
+    },
+    "shops": {
+      "jd": "安踏京东官方旗舰店",
+      "taobao": "安踏官方旗舰店",
+      "pdd": "安踏官方旗舰店",
+      "douyin": "安踏官方旗舰店"
+    }
+  },
+  {
+    "id": "23",
+    "name": "安踏_马赫3 竞速跑步鞋",
+    "brand": "安踏",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 599,
+      "taobao": 569,
+      "pdd": 539,
+      "douyin": 559
+    },
+    "shops": {
+      "jd": "安踏京东官方旗舰店",
+      "taobao": "安踏官方旗舰店",
+      "pdd": "安踏官方旗舰店",
+      "douyin": "安踏官方旗舰店"
+    }
+  },
+  {
+    "id": "24",
+    "name": "安踏_C202 GT 碳板跑鞋",
+    "brand": "安踏",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 1299,
+      "taobao": 1199,
+      "pdd": 1099,
+      "douyin": 1159
+    },
+    "shops": {
+      "jd": "安踏京东官方旗舰店",
+      "taobao": "安踏官方旗舰店",
+      "pdd": "安踏官方旗舰店",
+      "douyin": "安踏官方旗舰店"
+    }
+  },
+  {
+    "id": "25",
+    "name": "安踏_氢跑鞋4.0",
+    "brand": "安踏",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 299,
+      "taobao": 279,
+      "pdd": 259,
+      "douyin": 269
+    },
+    "shops": {
+      "jd": "安踏京东官方旗舰店",
+      "taobao": "安踏官方旗舰店",
+      "pdd": "安踏官方旗舰店",
+      "douyin": "安踏官方旗舰店"
+    }
+  },
+  {
+    "id": "26",
+    "name": "特步_160X 3.0 竞速碳板跑鞋",
+    "brand": "特步",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 999,
+      "taobao": 949,
+      "pdd": 899,
+      "douyin": 929
+    },
+    "shops": {
+      "jd": "特步京东官方旗舰店",
+      "taobao": "特步官方旗舰店",
+      "pdd": "特步官方旗舰店",
+      "douyin": "特步官方旗舰店"
+    }
+  },
+  {
+    "id": "27",
+    "name": "特步_160X 5.0 马拉松跑鞋",
+    "brand": "特步",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 1299,
+      "taobao": 1199,
+      "pdd": 1099,
+      "douyin": 1159
+    },
+    "shops": {
+      "jd": "特步京东官方旗舰店",
+      "taobao": "特步官方旗舰店",
+      "pdd": "特步官方旗舰店",
+      "douyin": "特步官方旗舰店"
+    }
+  },
+  {
+    "id": "28",
+    "name": "特步_騛速 2.0 跑步鞋",
+    "brand": "特步",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 399,
+      "taobao": 379,
+      "pdd": 359,
+      "douyin": 369
+    },
+    "shops": {
+      "jd": "特步京东官方旗舰店",
+      "taobao": "特步官方旗舰店",
+      "pdd": "特步官方旗舰店",
+      "douyin": "特步官方旗舰店"
+    }
+  },
+  {
+    "id": "29",
+    "name": "特步_减震旋10 跑步鞋",
+    "brand": "特步",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 299,
+      "taobao": 279,
+      "pdd": 259,
+      "douyin": 269
+    },
+    "shops": {
+      "jd": "特步京东官方旗舰店",
+      "taobao": "特步官方旗舰店",
+      "pdd": "特步官方旗舰店",
+      "douyin": "特步官方旗舰店"
+    }
+  },
+  {
+    "id": "30",
+    "name": "特步_氢风6.0 跑步鞋",
+    "brand": "特步",
+    "category": "跑鞋",
+    "image": "",
+    "prices": {
+      "jd": 249,
+      "taobao": 229,
+      "pdd": 209,
+      "douyin": 219
+    }
+  }
+  ]
