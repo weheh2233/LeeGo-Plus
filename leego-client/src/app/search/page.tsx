@@ -12,8 +12,10 @@ import { searchProducts, addFavorite } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { Product, PlatformPrice } from '@/types/api';
+import { Suspense } from 'react';
 
-export default function SearchPage() {
+// 内部组件，使用 useSearchParams
+function SearchPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const keyword = searchParams.get("keyword") || "";
@@ -276,5 +278,23 @@ export default function SearchPage() {
         )}
       </div>
     </MainLayout>
+  );
+}
+
+// 主页面组件，用 Suspense 包裹
+export default function SearchPage() {
+  return (
+    <Suspense fallback={
+      <MainLayout>
+        <div className="container mx-auto px-4 py-8">
+          <div className="mb-8 text-center">
+            <h1 className="text-3xl font-bold text-gray-900 mb-2">搜索结果</h1>
+            <p className="text-gray-600">正在加载...</p>
+          </div>
+        </div>
+      </MainLayout>
+    }>
+      <SearchPageContent />
+    </Suspense>
   );
 }

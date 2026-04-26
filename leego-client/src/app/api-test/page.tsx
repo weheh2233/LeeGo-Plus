@@ -170,6 +170,12 @@ export default function ApiTestPage() {
         productId: parseInt(testInputs.productId), 
         productName: testInputs.keyword, 
         productImage: "", 
+        productPrice: 99.99,
+        productPlatforms: [{
+          platform: "测试平台",
+          shopName: "测试店铺",
+          price: 99.99
+        }],
         userId: user?.userId.toString() || "1" 
       }), 
       "添加收藏"
