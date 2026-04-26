@@ -1,0 +1,48 @@
+# 多阶段构建 - 后端 Spring Boot 应用
+FROM maven:3.9-eclipse-temurin-21 AS builder
+
+WORKDIR /build
+
+# 复制 pom.xml 文件以利用 Docker 缓存层
+COPY pom.xml .
+COPY leego-common/pom.xml leego-common/
+COPY leego-pojo/pom.xml leego-pojo/
+COPY leego-server/pom.xml leego-server/
+COPY leego-web/pom.xml leego-web/
+COPY leego-AI/pom.xml leego-AI/
+
+# 下载依赖（这一层会被缓存，除非 pom.xml 改变）
+RUN mvn dependency:go-offline -B
+
+# 复制源代码
+COPY leego-common/src leego-common/src
+COPY leego-pojo/src leego-pojo/src
+COPY leego-server/src leego-server/src
+COPY leego-web/src leego-web/src
+COPY leego-AI/src leego-AI/src
+
+# 构建项目（跳过测试以加快构建速度）
+RUN mvn clean package -DskipTests -B
+
+# 运行阶段
+FROM eclipse-temurin:21-jre-alpine
+
+WORKDIR /app
+
+# 安装 curl 用于健康检查
+RUN apk add --no-cache curl
+
+# 从构建阶段复制 jar 包
+COPY --from=builder /build/leego-web/target/leego-web-1.0.0.jar app.jar
+
+# 创建日志目录
+RUN mkdir -p /app/logs
+
+# 暴露端口
+EXPOSE 8080
+
+# 设置环境变量
+ENV JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC"
+
+# 启动应用
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]

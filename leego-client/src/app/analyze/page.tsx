@@ -23,6 +23,7 @@ import { Product, PlatformPrice } from '@/types/api';
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import CircularProgress from "@/components/ui/CircularProgress";
+import { Suspense } from 'react';
 
 interface AnalysisResult {
   productName: string;
@@ -39,7 +40,8 @@ interface AnalysisResult {
   zero_cost_alternative?: string | null; // 0成本替代方案
 }
 
-export default function AnalyzePage() {
+// 内部组件，使用 useSearchParams
+function AnalyzePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const productData = searchParams.get("productData");
@@ -318,5 +320,23 @@ export default function AnalyzePage() {
         </div>
       </div>
     </MainLayout>
+  );
+}
+
+// 主页面组件，用 Suspense 包裹
+export default function AnalyzePage() {
+  return (
+    <Suspense fallback={
+      <MainLayout>
+        <div className="container mx-auto px-4 py-8">
+          <div className="mb-8 text-center">
+            <h1 className="text-3xl font-bold text-gray-900 mb-2">AI深度分析</h1>
+            <p className="text-gray-600">正在加载...</p>
+          </div>
+        </div>
+      </MainLayout>
+    }>
+      <AnalyzePageContent />
+    </Suspense>
   );
 }

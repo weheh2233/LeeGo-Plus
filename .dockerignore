@@ -1,0 +1,60 @@
+# Git
+.git
+.gitignore
+.gitattributes
+
+# IDE
+.idea
+.vscode
+*.iml
+*.swp
+*.swo
+*~
+
+# Maven
+leego-parent/target
+leego-parent/*/target
+!.mvn/wrapper/maven-wrapper.jar
+
+# Node
+leego-client/node_modules
+leego-client/.next
+leego-client/out
+leego-client/*.log
+leego-client/npm-debug.log*
+leego-client/yarn-debug.log*
+leego-client/yarn-error.log*
+leego-client/.pnpm-store
+leego-client/pnpm-debug.log*
+
+# Docker
+Dockerfile.backend
+Dockerfile.frontend
+docker-compose.yml
+.dockerignore
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Documentation (optional - uncomment if you don't want docs in image)
+# *.md
+# docs/
+
+# Test
+**/test/**
+**/tests/**
+*Test.java
+*Tests.java
+
+# Exclude test pages from frontend build
+leego-client/src/app/api-test

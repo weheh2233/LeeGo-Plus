@@ -23,7 +23,7 @@ spring:
         prefix: custom-prefix
 
     dashscope:
-      api-key: ${DASHSCOPE_API_KEY}
+      api-key: sk-c1395abbcf5140c3a0c048c3fa44be25
       chat:
         options:
           model: qwen-plus

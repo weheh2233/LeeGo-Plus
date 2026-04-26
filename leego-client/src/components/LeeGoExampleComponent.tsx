@@ -90,6 +90,12 @@ const LeeGoExampleComponent: React.FC = () => {
         productId: product.productId,
         productName: product.name,
         productImage: product.image,
+        productPrice: product.price || 99.99,
+        productPlatforms: product.platforms || [{
+          platform: "默认平台",
+          shopName: "默认店铺",
+          price: product.price || 99.99
+        }],
         userId: '123'  // 添加缺失的userId参数
       });
       
