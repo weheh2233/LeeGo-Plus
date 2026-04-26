@@ -3,13 +3,8 @@
 ## 🚀 超快速启动（3个命令）
 
 ```bash
-# 1. 复制配置文件
-cp .env.example .env
 
-# 2. 编辑 .env 文件，填入你的 DASHSCOPE_API_KEY
-# DASHSCOPE_API_KEY=sk-your-api-key-here
-
-# 3. 一键启动
+#  一键启动
 docker-compose up -d
 ```
 
