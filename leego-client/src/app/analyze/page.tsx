@@ -15,7 +15,8 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  Sparkles
+  Sparkles,
+  MessageCircle
 } from "lucide-react";
 import { analyzeProduct } from "@/lib/api";
 import { Product, PlatformPrice } from '@/types/api';
@@ -282,6 +283,21 @@ export default function AnalyzePage() {
                     暂无分析结果
                   </div>
                 ) : null}
+                
+                {/* 反馈按钮 */}
+                <div className="mt-6 pt-4 border-t border-gray-200">
+                  <Button 
+                    variant="outline" 
+                    className="w-full"
+                    onClick={() => router.push('/feedback')}
+                  >
+                    <MessageCircle className="w-4 h-4 mr-2" />
+                    反馈问题
+                  </Button>
+                  <p className="text-xs text-gray-500 mt-2 text-center">
+                    如果您发现分析结果有误，欢迎提交反馈帮助我们改进
+                  </p>
+                </div>
               </CardContent>
             </Card>
           </div>

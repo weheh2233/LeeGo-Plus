@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
-import { Search, ShoppingBag, User, Heart, History, LogIn, LogOut, Menu, X, Loader2, Sparkles, Info } from 'lucide-react';
+import { Search, ShoppingBag, User, Heart, History, LogIn, LogOut, Menu, X, Loader2, Sparkles, Info, MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -16,6 +16,7 @@ const NAV_ITEMS = [
   { href: '/chat', label: '理购AI分析助手', icon: Sparkles },
   { href: '/favorites', label: '收藏' },
   { href: '/history', label: '历史' },
+  { href: '/feedback', label: '用户反馈', icon: MessageCircle },
   { href: '/about', label: '关于理购', icon: Info },
 ];
 

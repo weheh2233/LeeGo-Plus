@@ -27,8 +27,15 @@ public class UserFeedbackServiceImpl implements UserFeedbackService {
             throw new BusinessException(400, "反馈类型不合法");
         }
 
-       UserFeedback feedback = UserFeedback.builder().userId(tokenUserId)
-               .productId(dto.getProductId())
+        // 如果productId为0或null，设置为null（表示通用反馈）
+        Long productId = dto.getProductId();
+        if (productId == null || productId == 0) {
+            productId = null;
+        }
+
+       UserFeedback feedback = UserFeedback.builder()
+               .userId(tokenUserId)
+               .productId(productId)
                .feedbackType(dto.getFeedbackType())
                 .content(dto.getContent())
                 .status(0).build();
@@ -36,6 +43,6 @@ public class UserFeedbackServiceImpl implements UserFeedbackService {
         userFeedbackMapper.insert(feedback);
 
         log.info("用户反馈提交成功: userId={}, productId={}, feedbackType={}",
-                tokenUserId, dto.getProductId(), dto.getFeedbackType());
+                tokenUserId, productId, dto.getFeedbackType());
     }
 }

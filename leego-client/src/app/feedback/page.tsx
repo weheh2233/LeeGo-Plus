@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { toast } from "sonner";
 
 export default function FeedbackPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const [formData, setFormData] = useState({
     productId: 0,
@@ -23,6 +24,17 @@ export default function FeedbackPage() {
     content: ""
   });
   const [loading, setLoading] = useState(false);
+
+  // 从URL参数中获取商品ID（如果有的话）
+  useEffect(() => {
+    const productIdFromUrl = searchParams.get('productId');
+    if (productIdFromUrl) {
+      setFormData(prev => ({
+        ...prev,
+        productId: Number(productIdFromUrl)
+      }));
+    }
+  }, [searchParams]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement> | { name: string; value: string | number }) => {
     let name, value;
@@ -52,11 +64,6 @@ export default function FeedbackPage() {
       return;
     }
     
-    if (!formData.productId) {
-      toast.error("请输入商品ID");
-      return;
-    }
-    
     if (!formData.content.trim()) {
       toast.error("请输入反馈内容");
       return;
@@ -70,7 +77,7 @@ export default function FeedbackPage() {
     setLoading(true);
     try {
       const response = await submitFeedback({
-        productId: Number(formData.productId),
+        productId: formData.productId > 0 ? formData.productId : undefined,
         feedbackType: Number(formData.feedbackType),
         content: formData.content
       });
@@ -82,6 +89,10 @@ export default function FeedbackPage() {
           feedbackType: 1,
           content: ""
         });
+        // 如果有productId参数，清除它
+        if (searchParams.get('productId')) {
+          router.push('/feedback');
+        }
       } else {
         toast.error(response.message || "反馈提交失败");
       }
@@ -107,19 +118,18 @@ export default function FeedbackPage() {
             </CardHeader>
             <form onSubmit={handleFeedbackSubmit}>
               <CardContent className="space-y-6">
-                <div className="space-y-2">
-                  <Label htmlFor="productId">商品ID *</Label>
-                  <div className="relative">
-                    <Input
-                      id="productId"
-                      name="productId"
-                      type="number"
-                      placeholder="请输入您要反馈的商品ID"
-                      value={formData.productId || ""}
-                      onChange={handleInputChange}
-                    />
+                {/* 如果有商品ID，显示只读的商品ID信息 */}
+                {formData.productId > 0 && (
+                  <div className="space-y-2">
+                    <Label>关联商品ID</Label>
+                    <div className="px-4 py-2 bg-slate-50 rounded-md text-slate-700 font-medium">
+                      {formData.productId}
+                    </div>
+                    <p className="text-sm text-gray-500">
+                      此反馈将关联到该商品，帮助我们改进AI分析结果
+                    </p>
                   </div>
-                </div>
+                )}
                 
                 <div className="space-y-2">
                   <Label htmlFor="feedbackType">反馈类型 *</Label>

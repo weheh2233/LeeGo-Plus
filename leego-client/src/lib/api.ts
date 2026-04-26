@@ -181,7 +181,7 @@ export const deleteAccount = async (data: DeleteAccountRequest): Promise<ApiResp
 
 // 反馈API
 export const submitFeedback = async (data: FeedbackRequest): Promise<ApiResponse<null>> => {
-  return apiClient.request<null>('/feedback/submit', {
+  return apiClient.request<null>('/feedback', {
     method: 'POST',
     body: data,
     requireAuth: true,

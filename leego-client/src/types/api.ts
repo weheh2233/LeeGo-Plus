@@ -228,7 +228,7 @@ export interface AddHistoryRequest {
 
 // 用户反馈请求
 export interface FeedbackRequest {
-  productId: number;
+  productId?: number; // 商品ID（可选，为通用反馈）
   feedbackType: number; // 1-误判智商税，2-漏报智商税，3-价格错误，4-推荐不相关
   content: string;
 }

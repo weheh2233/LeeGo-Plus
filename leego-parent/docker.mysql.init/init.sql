@@ -80,60 +80,7 @@ CREATE TABLE `price_history` (
                                  INDEX `idx_product_date` (`product_id`, `price_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='价格历史表';
 
--- -----------------------------------------------------
--- 2.5 推荐与标签模块
--- -----------------------------------------------------
-CREATE TABLE `alternative_product` (
-                                       `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID',
-                                       `product_id` BIGINT UNSIGNED NOT NULL COMMENT '原商品ID',
-                                       `alternative_id` BIGINT UNSIGNED NOT NULL COMMENT '替代商品ID',
-                                       `type` TINYINT NOT NULL COMMENT '推荐类型: 0平替, 1同品牌升级, 2同类推荐',
-                                       `reason` VARCHAR(200) COMMENT '推荐理由',
-                                       `priority` TINYINT COMMENT '排序权重',
-                                       FOREIGN KEY (`product_id`) REFERENCES `product`(`id`),
-                                       FOREIGN KEY (`alternative_id`) REFERENCES `product`(`id`),
-                                       INDEX `idx_product` (`product_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='替代商品关联表';
 
-CREATE TABLE `tag` (
-                       `id` INT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '标签ID',
-                       `name` VARCHAR(50) NOT NULL COMMENT '标签名',
-                       `type` TINYINT NOT NULL COMMENT '标签类型: 1属性, 2风险, 3推荐',
-                       `color` VARCHAR(20) COMMENT '前端展示颜色'
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='标签表';
-
-CREATE TABLE `product_tag` (
-                               `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID',
-                               `tag_id` INT UNSIGNED NOT NULL COMMENT '标签ID',
-                               PRIMARY KEY (`product_id`, `tag_id`),
-                               FOREIGN KEY (`product_id`) REFERENCES `product`(`id`) ON DELETE CASCADE,
-                               FOREIGN KEY (`tag_id`) REFERENCES `tag`(`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品标签关联表';
-
--- -----------------------------------------------------
--- 2.6 法律预警模块
--- -----------------------------------------------------
-CREATE TABLE `warning_rule` (
-                                `id` INT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '规则ID',
-                                `rule_code` VARCHAR(50) NOT NULL COMMENT '规则编码',
-                                `rule_name` VARCHAR(100) NOT NULL COMMENT '规则名称',
-                                `description` TEXT COMMENT '规则说明',
-                                `category` VARCHAR(50) COMMENT '法律依据',
-                                `severity` TINYINT NOT NULL COMMENT '严重程度: 1提示, 2警告, 3严重违规',
-                                `check_logic` JSON COMMENT '检测逻辑配置',
-                                UNIQUE KEY `uk_code` (`rule_code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='预警规则表';
-
-CREATE TABLE `product_warning` (
-                                   `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID',
-                                   `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID',
-                                   `rule_id` INT UNSIGNED NOT NULL COMMENT '命中的规则ID',
-                                   `evidence` TEXT COMMENT '违规证据',
-                                   `is_resolved` TINYINT DEFAULT 0 COMMENT '是否已处理: 0未处理, 1已标记',
-                                   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-                                   FOREIGN KEY (`product_id`) REFERENCES `product`(`id`) ON DELETE CASCADE,
-                                   FOREIGN KEY (`rule_id`) REFERENCES `warning_rule`(`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品预警记录表';
 
 -- -----------------------------------------------------
 -- 2.7 用户行为模块
@@ -166,41 +113,26 @@ CREATE TABLE `user_favorite` (
 CREATE TABLE `user_feedback` (
                                  `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID',
                                  `user_id` BIGINT UNSIGNED COMMENT '用户ID',
-                                 `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID',
+                                 `product_id` BIGINT UNSIGNED COMMENT '商品ID（可为空，表示通用反馈）',
                                  `feedback_type` TINYINT NOT NULL COMMENT '反馈类型: 1误判智商税, 2漏报智商税, 3价格错误, 4推荐不相关',
                                  `content` TEXT COMMENT '反馈内容',
                                  `status` TINYINT DEFAULT 0 COMMENT '处理状态: 0待审核, 1已采纳, 2已拒绝',
                                  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-                                 FOREIGN KEY (`product_id`) REFERENCES `product`(`id`),
+                                 FOREIGN KEY (`product_id`) REFERENCES `product`(`id`) ON DELETE SET NULL,
                                  INDEX `idx_user` (`user_id`),
+                                 INDEX `idx_product_id` (`product_id`),
                                  INDEX `idx_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户反馈表';
 
 -- -----------------------------------------------------
--- 2.8 系统管理模块
+-- 商品AI分析模块，ai分析表
 -- -----------------------------------------------------
-CREATE TABLE `operation_log` (
-                                 `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID',
-                                 `admin_id` BIGINT UNSIGNED COMMENT '管理员ID',
-                                 `operation_type` VARCHAR(50) NOT NULL COMMENT '操作类型',
-                                 `operation_desc` VARCHAR(200) COMMENT '操作描述',
-                                 `request_url` VARCHAR(200) COMMENT '请求URL',
-                                 `request_params` JSON COMMENT '请求参数',
-                                 `ip_address` VARCHAR(50) COMMENT 'IP地址',
-                                 `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-                                 INDEX `idx_admin` (`admin_id`),
-                                 INDEX `idx_type` (`operation_type`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='操作日志表';
-INSERT INTO user (username, phone, email, password_hash, gender, avatar_url, role, status, created_at, updated_at)
-VALUES (
-           'testuser',
-           '13800138000',
-           'test@example.com',
-           '25d55ad283aa400af464c76d713c07ad',  -- MD5('12345678') 的结果
-           0,  -- 性别: 0未知
-           'https://cdn.example.com/default-avatar.png',
-           0,
-           1,
-           NOW(),
-           NOW()
-       );
+CREATE TABLE `product_ai_analysis` (
+                                       `id` BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT COMMENT '主键ID',
+                                       `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID（逻辑外键）',
+                                       `question` TEXT NOT NULL COMMENT '用户问题',
+                                       `result` JSON COMMENT 'AI分析结果JSON',
+                                       `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+                                       `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+                                       INDEX `idx_product_id` (`product_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品AI分析表';
