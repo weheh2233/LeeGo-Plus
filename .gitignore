@@ -1,0 +1,62 @@
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE and editor files
+.idea/
+.vscode/
+.fleet/
+*.iml
+*.ipr
+*.iws
+*.swp
+*.swo
+*~
+
+# Local environment and secrets
+/.env
+/.env.*
+!/.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Java and Maven build output
+**/target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Node.js and frontend build output
+**/node_modules/
+**/.next/
+**/out/
+**/dist/
+**/build/
+**/coverage/
+**/.turbo/
+**/.parcel-cache/
+**/.pnpm-store/
+**/.npm/
+
+# Package manager and build logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# Runtime and temporary files
+*.pid
+*.seed
+*.tmp
+tmp/
+temp/
+logs/
+
+# Local deployment and hosting state
+.vercel/
+**/.vercel/
+docker-compose.override.yml

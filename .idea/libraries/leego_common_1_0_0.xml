@@ -1,9 +1,0 @@
-<component name="libraryTable">
-  <library name="leego-common-1.0.0">
-    <CLASSES>
-      <root url="jar://$PROJECT_DIR$/leego-parent/leego-common/target/leego-common-1.0.0.jar!/" />
-    </CLASSES>
-    <JAVADOC />
-    <SOURCES />
-  </library>
-</component>
