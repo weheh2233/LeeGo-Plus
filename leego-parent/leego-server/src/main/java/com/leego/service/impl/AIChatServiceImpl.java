@@ -24,10 +24,10 @@ public class AIChatServiceImpl implements AIChatService {
     @Value("classpath:AI_prompts/ai-chat-prompt.txt")
     private Resource promptTemplateResource;
 
-    private final ChatClient qwenChatClient;
+    private final ChatClient homeChatClient;
 
-    public AIChatServiceImpl(@Qualifier("qwenChatClient") ChatClient qwenChatClient) {
-        this.qwenChatClient = qwenChatClient;
+    public AIChatServiceImpl(@Qualifier("homeChatClient") ChatClient homeChatClient) {
+        this.homeChatClient = homeChatClient;
     }
 
     @Override
@@ -56,7 +56,7 @@ public class AIChatServiceImpl implements AIChatService {
             Prompt prompt = buildPrompt(context);
 
             // 流式调用AI模型
-            return qwenChatClient.prompt(prompt)
+            return homeChatClient.prompt(prompt)
                     .stream()
                     .content()
                     .doOnNext(chunk -> log.debug("返回流式数据块: {}", chunk))

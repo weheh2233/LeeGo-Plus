@@ -1,30 +1,37 @@
 package com.leego.service;
 
-import com.leego.dto.ProductAnalyzeRequest;
 import com.leego.records.ProductAnalyzeVO;
-import org.springframework.http.codec.ServerSentEvent;
-import reactor.core.publisher.Flux;
 
 import java.util.List;
 
 /**
- * AI深度决策分析服务接口
+ * AI深度决策分析服务接口（重构版）
+ *
+ * 安全设计：
+ * - 只接收 productId，从 MySQL 查询商品事实
+ * - userId 从 JWT Token 中获取
  */
 public interface ProductAnalysisService {
-    
+
     /**
-     * 对商品进行AI深度决策分析（非流式）
-     * 
-     * @param request 分析请求参数
+     * 对单个商品进行AI深度决策分析
+     *
+     * @param productId 商品ID（必需）
+     * @param userId 用户ID（从JWT获取，必需）
+     * @param queryId 关联的搜索ID（可选）
+     * @param budget 用户预算（可选）
+     * @return 商品分析结果
+     */
+    ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId, Double budget);
+
+    /**
+     * 批量分析商品
+     *
+     * @param productIds 商品ID列表
+     * @param userId 用户ID
+     * @param queryId 关联的搜索ID
+     * @param budget 用户预算
      * @return 商品分析结果列表
      */
-    List<ProductAnalyzeVO> analyzeProductsSync(ProductAnalyzeRequest request);
-    
-    /**
-     * 对商品进行AI深度决策分析（流式输出）
-     * 
-     * @param request 分析请求参数
-     * @return SSE流式响应
-     */
-    Flux<ServerSentEvent<String>> analyzeProducts(ProductAnalyzeRequest request);
+    List<ProductAnalyzeVO> analyzeBatchProducts(List<Long> productIds, Long userId, String queryId, Double budget);
 }

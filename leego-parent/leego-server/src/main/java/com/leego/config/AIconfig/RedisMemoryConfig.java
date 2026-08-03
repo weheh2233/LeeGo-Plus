@@ -1,4 +1,4 @@
-package com.leego.config;
+package com.leego.config.AIconfig;
 
 import com.alibaba.cloud.ai.memory.redis.RedissonRedisChatMemoryRepository;
 import org.springframework.beans.factory.annotation.Value;
