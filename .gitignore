@@ -21,6 +21,7 @@ Desktop.ini
 **/.env
 **/.env.*
 !**/.env.example
+**/application-local.yml
 
 # Java and Maven build output
 **/target/
