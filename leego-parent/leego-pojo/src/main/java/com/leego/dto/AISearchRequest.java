@@ -1,10 +1,10 @@
 package com.leego.dto;
 
 import lombok.Data;
-import java.math.BigDecimal;
 
 /**
  * AI智能商品搜索请求DTO
+ * 注意：userId 从 JWT Token 中提取，不由客户端传递
  */
 @Data
 public class AISearchRequest {
@@ -18,14 +18,4 @@ public class AISearchRequest {
      * 用户预算
      */
     private Double budget;
-
-    /**
-     * 用户性别
-     */
-    private String gender;
-
-    /**
-     * 用户ID
-     */
-    private String userId;
 }

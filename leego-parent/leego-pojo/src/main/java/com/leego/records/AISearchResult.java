@@ -9,6 +9,11 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AISearchResult(
         /**
+         * 本次查询ID（形如 q_xxx），供后续深度分析接口关联查询上下文
+         */
+        String queryId,
+
+        /**
          * 商品推荐列表
          */
         List<ProductInfo> list

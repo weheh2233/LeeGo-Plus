@@ -5,18 +5,26 @@
     <resultMap id="BaseResultMap" type="com.leego.entity.UserSearchRecord">
         <id column="id" property="id"/>
         <result column="user_id" property="userId"/>
+        <result column="query_id" property="queryId"/>
         <result column="keyword" property="keyword"/>
+        <result column="budget" property="budget"/>
+        <result column="result_count" property="resultCount"/>
         <result column="result_product_ids" property="resultProductIds"/>
+        <result column="index_version" property="indexVersion"/>
+        <result column="ranker_version" property="rankerVersion"/>
         <result column="created_at" property="createdAt"/>
     </resultMap>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO user_search_record (user_id, keyword, result_product_ids, created_at)
-        VALUES (#{userId}, #{keyword}, #{resultProductIds}, NOW())
+        INSERT INTO user_search_record (user_id, query_id, keyword, budget, result_count,
+                                         result_product_ids, index_version, ranker_version, created_at)
+        VALUES (#{userId}, #{queryId}, #{keyword}, #{budget}, #{resultCount},
+                #{resultProductIds}, #{indexVersion}, #{rankerVersion}, NOW())
     </insert>
 
     <select id="selectPageByUserId" resultMap="BaseResultMap">
-        SELECT id, user_id, keyword, result_product_ids, created_at
+        SELECT id, user_id, query_id, keyword, budget, result_count, result_product_ids,
+               index_version, ranker_version, created_at
         FROM user_search_record
         WHERE user_id = #{userId}
         ORDER BY created_at DESC

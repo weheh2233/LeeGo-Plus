@@ -15,27 +15,23 @@ public class Product implements Serializable {
     
     /** 商品名称 */
     private String name;
-    
-    /** 店铺名称 */
-    private String shopName;
-    
-    /** 主图URL */
-    private String mainImage;
-    
-    /** 一级分类 */
-    private String category;
-    
-    /** 二级分类 */
-    private String subCategory;
-    
+
     /** 品牌 */
     private String brand;
-    
+
+    /** 分类 */
+    private String category;
+
+    /** 主图URL */
+    private String mainImage;
+
     /** 商品详情描述 */
     private String description;
 
-    
-    /** 被搜次数 */
+    /** 规格参数（JSON格式） */
+    private String specification;
+
+    /** 被搜索次数 */
     private Integer searchCount;
     
     /** 创建时间 */

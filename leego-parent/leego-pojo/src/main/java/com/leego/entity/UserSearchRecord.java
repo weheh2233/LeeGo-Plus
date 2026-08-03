@@ -12,13 +12,28 @@ public class UserSearchRecord implements Serializable {
     
     /** 用户ID */
     private Long userId;
-    
-    /** 搜索关键词 */
+
+    /** 本次搜索的查询ID(q_xxx),供分析接口引用 */
+    private String queryId;
+
+    /** 搜索关键词(规范化后) */
     private String keyword;
-    
-    /** 返回的商品ID列表(JSON) */
+
+    /** 用户预算(可为空) */
+    private Double budget;
+
+    /** 返回的商品数量 */
+    private Integer resultCount;
+
+    /** 返回的商品ID列表(逗号分隔或JSON) */
     private String resultProductIds;
-    
+
+    /** 检索索引版本 */
+    private String indexVersion;
+
+    /** 业务重排版本 */
+    private String rankerVersion;
+
     /** 创建时间 */
     private LocalDateTime createdAt;
 }

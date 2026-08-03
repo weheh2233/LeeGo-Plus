@@ -8,7 +8,10 @@ public class Platform implements Serializable {
     
     /** 平台ID */
     private Integer id;
-    
+
+    /** 平台代码 (jd/taobao/pdd/douyin) */
+    private String code;
+
     /** 平台名称 */
     private String name;
     
