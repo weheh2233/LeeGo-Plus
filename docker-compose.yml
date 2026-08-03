@@ -14,11 +14,12 @@ services:
       - "${MYSQL_PORT:-3307}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./leego-parent/docker.mysql.init:/docker-entrypoint-initdb.d
+      - ./leego-parent/docker.mysql.init/01-init-schema.sql:/docker-entrypoint-initdb.d/01-init-schema.sql
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --default-time-zone=+08:00
+      - --ngram-token-size=2
     networks:
       - leego-network
     healthcheck:
@@ -65,7 +66,7 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-123456}
       # AI API Key（从环境变量或 .env 文件读取）
-      DASHSCOPE_API_KEY: sk-c1395abbcf5140c3a0c048c3fa44be25
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
       # JVM 参数
       JAVA_OPTS: -Xms512m -Xmx1024m -XX:+UseG1GC
     ports:
@@ -80,7 +81,7 @@ services:
     volumes:
       - backend-logs:/app/logs
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -96,7 +97,10 @@ services:
     container_name: leego-frontend
     restart: "no"
     environment:
+      # 浏览器侧访问的 API 地址（同源 /api 或外部地址）
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080/api/v1}
+      # 服务端使用的内部 API 地址（容器内使用服务名）
+      INTERNAL_API_BASE_URL: http://backend:8080
       NODE_ENV: production
     ports:
       - "${FRONTEND_PORT:-3000}:3000"

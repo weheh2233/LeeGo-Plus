@@ -1,18 +1,52 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:${BACKEND_PORT:8080}}
   servlet:
     encoding:
       enabled: true
       force: true
       charset: UTF-8
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: true
+    db:
+      enabled: true
+
+logging:
+  charset:
+    console: UTF-8
+
 spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationAutoConfiguration
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:file:../../.env[.properties]
   application:
     name: leego
   datasource:
-    url: jdbc:mysql://localhost:3307/leego?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
-    username: root
-    password: 1234
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_PORT:3308}/leego?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_ROOT_PASSWORD:1234}}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   ai:
@@ -21,64 +55,51 @@ spring:
         initialize-schema: true
         index-name: custom-index
         prefix: custom-prefix
-
     dashscope:
-      api-key: sk-c1395abbcf5140c3a0c048c3fa44be25
-      chat:
+      api-key: ${DASHSCOPE_API_KEY:}
+      embedding:
         options:
-          model: qwen-plus
-
-        embedding:
-          options:
-            model: text-embedding-v4
+          model: text-embedding-v4
 
   data:
     redis:
-      # Redis服务器地址
-      host: localhost
-      # Redis服务器端口
-      port: 6379
-      # Redis服务器密码
-      password: "123456"
-      # 使用的数据库索引（0-15，默认0）
-      database: 7
-      # 连接超时时间
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:${REDIS_PORT:6380}}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:123456}}
+      database: ${SPRING_DATA_REDIS_DATABASE:7}
       timeout: 3000ms
       lettuce:
         pool:
-          # 连接池最大活跃连接数
           max-active: 8
-          # 连接池最大空闲连接数
           max-idle: 8
-          # 连接池最小空闲连接数
           min-idle: 0
-          # 连接池最大阻塞等待时间（-1表示无限制）
           max-wait: -1ms
-
-
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.leego.entity
   configuration:
-    map-underscore-to-camel-case: true #意思是query结果中的下划线字段会自动映射为驼峰命名字段
-
+    map-underscore-to-camel-case: true
 
 leego:
   jwt:
-    # JWT签名密钥
-    secret-key: leego-secret-key-for-jwt-token-generation-2026
-    # Token有效期（毫秒），当前为7天
-    ttl: 604800000
-    # Token在请求头中的名称
-    token-name: Authorization
-
-
-
-
-
-
-
-
-
-
+    secret-key: ${JWT_SECRET_KEY:leego-secret-key-for-jwt-token-generation-2026}
+    ttl: ${JWT_TTL:604800000}
+    token-name: ${JWT_TOKEN_NAME:Authorization}
+  rag:
+    index-version: product-index-v1
+    vector-threshold: ${LEGO_VECTOR_THRESHOLD:0.0}
+    search-cache:
+      enabled: true
+      ttl-seconds: 300
+  ai:
+    # Key 仅写入本机 application-local.yml；该文件已被 Git 忽略。
+    home-chat:
+      base-url: https://api.deepseek.com
+      api-key: ${DEEPSEEK_API_KEY:}
+      model: deepseek-v4-flash
+    analysis:
+      # OpenAiApi 会自动拼接 /v1/chat/completions，因此不要在这里附加 /v1。
+      base-url: https://api.a6api.com
+      api-key: ${A6API_KEY:}
+      model: gpt-5.5

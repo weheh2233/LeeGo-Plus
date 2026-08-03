@@ -493,6 +493,74 @@ flowchart TB
 
 ## 6. 商品数据与向量索引设计
 
+### 6.0 三层数据职责与流转
+
+改造后必须把 MySQL、Redis Vector Store 和 Redis Cache 分开理解：
+
+| 层 | 职责 | 存什么 | 不存什么 |
+| --- | --- | --- | --- |
+| MySQL | 业务事实源 | 商品、平台、平台报价、价格历史、收藏、搜索历史、反馈、最终 AI 分析结果 | 查询向量、SSE 临时状态、短期搜索缓存 |
+| Redis Vector Store | 检索索引 | 一商品一 Document 的向量、productId、品牌、分类、索引版本等 metadata | 商品事实主数据、完整价格历史、最终业务记录 |
+| Redis Cache | 加速与临时状态 | 查询 embedding、搜索 productId 排名、商品事实快照、分析缓存、SSE 重连状态、聊天短期记忆 | 需要长期审计和追溯的最终结果 |
+
+商品向量索引不是直接从 `goods.json` 读取，也不是把数据库整行 JSON 原样塞进 Redis。目标流程是：
+
+~~~text
+MySQL product
++ platform_price
++ platform
++ 可选 price_history 摘要
+-> 多表联查聚合为 ProductIndexDocument
+-> 生成稳定的 semanticText 和 metadata
+-> text-embedding-v4 向量化
+-> 写入 Redis Vector Store
+~~~
+
+`semanticText` 只放适合语义检索的稳定信息，例如商品名称、品牌、分类、用途、描述、关键规格和价格区间。平台报价可以作为摘要进入检索文本，但**完整价格历史和实时价格明细不进入主 Embedding 文本**，避免价格频繁变化导致向量索引反复重建。搜索命中后再根据 `productId` 从 MySQL 回查最新商品事实和平台报价。
+
+建议的向量文档结构：
+
+~~~text
+text:
+商品名称: 特步 氢风6.0 跑步鞋
+品牌: 特步
+分类: 运动鞋 / 跑步鞋
+适用需求: 日常慢跑, 通勤, 轻量
+商品描述: ...
+价格区间: 200-300 元
+平台报价摘要: 京东 249 元, 天猫 259 元, 拼多多 239 元
+
+metadata:
+productId=75
+brand=特步
+category=运动鞋
+subCategory=跑步鞋
+indexVersion=product-index-v1
+productVersion=...
+embeddingModel=text-embedding-v4
+~~~
+
+Redis Cache 需要拆 key namespace，不能继续把“用户问题 + AI 生成结果”粗糙地混在一起：
+
+~~~text
+query:embedding:{normalizedQueryHash}:{embeddingModel}
+search:result:{queryHash}:{indexVersion}:{rankerVersion}
+product:snapshot:{productId}:{productVersion}
+analysis:result:{productId}:{queryId}:{scoringVersion}:{promptVersion}:{model}
+analysis:stream:{analysisId}
+chat:home:{userId}:{conversationId}
+chat:evidence:{userId}:{productId}:{analysisId}:{conversationId}
+~~~
+
+需要写回 MySQL 的是长期有业务价值、需要审计和复现的结果：
+
+- `user_search_record`：保存 `queryId`、规范化查询、预算、返回的真实 `productId` 列表、检索版本。
+- `product_ai_analysis`：保存 `analysisId`、`productId`、`queryId`、理购值、分项分数、证据、模型、Prompt 版本、评分版本和生成时间。
+- `user_favorite`：只围绕真实 `productId` 收藏；必要时额外保存快照版本。
+- `user_feedback`：保存用户反馈和关联的 `productId`、`analysisId`。
+
+不需要长期写回 MySQL 的是纯加速数据，例如查询 embedding、短期搜索缓存、SSE 临时进度和可删除的商品快照缓存。
+
 ### 6.1 数据迁移
 
 1. 编写一次性种子导入，将 75 条 goods.json 数据映射到 product、platform、platform_price。
@@ -1086,3 +1154,48 @@ Apifox 保留为人工探索与验收工具，但不替代可重复的自动测�
 10. 补齐自动测试、指标、README 结果和演示材料。
 
 该顺序不建议颠倒。先加 Cross-Encoder、多模态或新业务功能，会把当前数据、身份和部署问题继续带入更复杂链路。
+## 18. 搜索缓存与语义缓存补充决策
+
+经当前项目规模和实际链路评估，商品搜索暂不实现“历史用户问题语义缓存”。当前商品搜索只保留精确结果缓存规划，继续使用已有的关键词召回、商品向量召回、RRF 和业务重排。语义缓存的实现范围收敛为大模型深度分析。
+
+搜索缓存必须区分“精确文本缓存”和“语义缓存”，不能把两者混为一个字符串 Key。
+
+### 18.1 商品搜索缓存边界
+
+```text
+当前用户问题
+  |
+  +--> 规范化文本 Key 查询精确搜索缓存
+  |       |
+  |       +--> 命中：生成新的 queryId，保存搜索历史，返回缓存的 Top3
+  |
+  +--> 未命中：执行关键词召回、商品向量召回、RRF、业务重排和 MySQL 回查
+                  |
+                  +--> 保存精确搜索结果缓存
+```
+
+精确搜索缓存不需要生成当前问题向量，只能命中规范化文本和预算条件一致的问题。商品搜索暂不增加独立的历史问题向量索引。
+
+### 18.2 搜索精确缓存
+
+精确缓存用于低成本命中完全相同的搜索请求：
+
+```text
+search:exact-result:{queryHash}:{budgetBucket}:{indexVersion}:{rankerVersion}
+```
+
+精确搜索缓存使用规范化问题、预算条件、`indexVersion` 和 `rankerVersion` 组成 Key。预算是业务重排条件，不作为语义相似度阈值的替代品；预算不同或排序版本不同，不能直接复用结果。
+
+### 18.3 Top3 快照与事实新鲜度
+
+Top3 缓存可以保存商品名称、图片、标签、匹配原因和平台报价展示快照，以绕过重复的召回、重排和回查。由于平台价格可能变化，初版使用较短 TTL；后续商品或报价写入链路稳定后，再增加按商品影响范围的主动失效。
+
+缓存内容不得包含用户专属的 `queryId`、`userId` 或分析会话 ID。每次请求都生成新的 `queryId`，缓存命中也必须保存当前用户的搜索历史。
+
+### 18.4 AI 深度分析语义缓存
+
+语义缓存只用于深度分析的大模型调用。分析接口应先查询 `product_ai_analysis` 是否存在可复用的有效分析，未命中时才调用模型并写回 MySQL。
+
+仅使用 `productId` 查询不足以判断分析是否可复用。分析结果还需要匹配预算、问题上下文（或当前 `queryId`）、用户边界（如有个性化）、模型、Prompt 版本和评分版本。`queryId` 用于关联本次搜索和审计；用于跨请求复用时，应使用稳定的上下文哈希和版本字段。
+
+`product_ai_analysis` 是需要审计和复现的持久化结果。Redis 语义缓存可以保存“分析请求向量 -> analysisId”，命中后回查 MySQL 获取最终分析内容；分析缓存必须包含商品内容版本、预算、上下文、模型、Prompt 版本和评分版本。Redis 只保存短期分析缓存和 SSE 临时状态，MySQL 保存最终 AI 分析结果。
