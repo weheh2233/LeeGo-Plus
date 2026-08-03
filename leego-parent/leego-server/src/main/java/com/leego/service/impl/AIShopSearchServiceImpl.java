@@ -1,377 +1,646 @@
 package com.leego.service.impl;
 
-import cn.hutool.core.collection.CollUtil;
-import cn.hutool.crypto.digest.MD5;
+import cn.hutool.crypto.SecureUtil;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leego.dto.AISearchRequest;
+import com.leego.entity.PlatformPrice;
+import com.leego.entity.Product;
+import com.leego.entity.ProductKeywordHit;
 import com.leego.entity.UserSearchRecord;
+import com.leego.mapper.PlatformPriceMapper;
+import com.leego.mapper.ProductMapper;
 import com.leego.mapper.UserSearchRecordMapper;
 import com.leego.records.AISearchResult;
+import com.leego.records.CandidateCacheItem;
+import com.leego.records.CandidateCachePayload;
+import com.leego.records.ProductInfo;
 import com.leego.service.AIShopSearchService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.chat.prompt.PromptTemplate;
 import org.springframework.ai.document.Document;
-import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
-import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
+import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.Resource;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.scheduling.annotation.Async;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
-
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
- * AI智能导购搜索服务实现类
+ * AI商品混合检索服务实现
+ *
+ * P1改造目标:
+ * - 关键词召回(MySQL FULLTEXT) + 向量召回(Redis Vector Store)
+ * - RRF融合去重
+ * - 业务重排(名称/品牌/预算/报价完整度)
+ * - 回查MySQL返回真实productId
+ * - 搜索阶段生成模型调用次数 = 0
  */
 @Slf4j
 @Service
 public class AIShopSearchServiceImpl implements AIShopSearchService {
-    
-    @Value("classpath:AI_prompts/ai-shop-search-prompt.txt")
-    private Resource promptTemplateResource;
-    
-    private final ChatClient qwenChatClient;
+
+    private final ProductMapper productMapper;
+    private final PlatformPriceMapper platformPriceMapper;
+    private final UserSearchRecordMapper searchRecordMapper;
     private final VectorStore vectorStore;
-    private final RedisTemplate<String, Object> redisTemplate;
+    private final EmbeddingModel embeddingModel;
+    private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
 
-    @Autowired
-    private  UserSearchRecordMapper userSearchRecordMapper;
-
-    private static final String CACHE_KEY_PREFIX = "search:result:";
-    private static final String QUERY_VECTOR_PREFIX = "search:query:";
-    // ⚠️ 关键修改：延长缓存TTL至24小时，因为跨用户共享的搜索结果可以更长时间有效
-    private static final long CACHE_TTL_MINUTES = 24 * 60;  // 24小时 = 1440分钟
 
     public AIShopSearchServiceImpl(
-            @Qualifier("qwenChatClient") ChatClient qwenChatClient,
+            ProductMapper productMapper,
+            PlatformPriceMapper platformPriceMapper,
+            UserSearchRecordMapper searchRecordMapper,
             VectorStore vectorStore,
-            RedisTemplate<String, Object> redisTemplate) {
-        this.qwenChatClient = qwenChatClient;
+            @Qualifier("dashscopeEmbeddingModel") EmbeddingModel embeddingModel,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper
+    ) {
+        this.productMapper = productMapper;
+        this.platformPriceMapper = platformPriceMapper;
+        this.searchRecordMapper = searchRecordMapper;
         this.vectorStore = vectorStore;
+        this.embeddingModel = embeddingModel;
         this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
     }
+
+    // ==================== 配置常量 ====================
+    private static final int KEYWORD_TOP_K = 20;
+    private static final int VECTOR_TOP_K = 20;
+    private static final int FINAL_TOP_N = 3;
+    /**
+     * 采用 topK 召回后交给 RRF 和业务重排处理，避免较高阈值把向量路候选全部过滤掉。
+     * 如需收紧召回，可通过 leego.rag.vector-threshold 配置，并保持 0~1 范围。
+     */
+    @Value("${leego.rag.vector-threshold:0.0}")
+    private double vectorThreshold;
+    private static final int RRF_K = 60;
+
+    // 版本控制
+    @Value("${leego.rag.index-version}")
+    private  String INDEX_VERSION ;
+    private static final String RANKER_VERSION = "ranker-v1";
+
+    @Value("${leego.rag.search-cache.enabled:true}")
+    private boolean searchCacheEnabled;
+    @Value("${leego.rag.search-cache.ttl-seconds:300}")
+    private long searchCacheTtlSeconds;
+    private static final String CANDIDATE_CACHE_PREFIX = "leego:search:candidates:v1";//商品向量索引版本
+
+    private static final String RETRIEVAL_VERSION = "retrieval-v1";//关键词召回、向量召回、RRF 版本
+    // 缓存TTL
 
     @Override
-    public AISearchResult search(AISearchRequest request) {
+    public AISearchResult search(AISearchRequest request, Long userId) {
+        String traceId = UUID.randomUUID().toString().substring(0, 8);
+        log.info("[{}] 搜索开始 - keyword: {}, budget: {}, userId: {}",
+            traceId, request.getKeyword(), request.getBudget(), userId);
+
         long startTime = System.currentTimeMillis();
-        try {
-            // 步骤1：生成缓存key并检查缓存
-            String cacheKey = generateCacheKey(request);
-            
-            AISearchResult cachedResult = getCachedResult(cacheKey);
-            if (cachedResult != null) {
-                log.info("✅ 命中搜索缓存: key={}", cacheKey);
-                
-                // 即使命中缓存，也异步保存搜索历史（防止重复）
-                saveSearchHistoryAsync(request, cachedResult);
-                
-                long endTime = System.currentTimeMillis();
-                log.info("⏱️ search方法执行时间(缓存): {} ms", (endTime - startTime));
-                return cachedResult;
-            }
-            
-            log.info("❌ 未命中缓存，执行AI搜索: key={}", cacheKey);
 
-            // 步骤2：通过向量数据库检索相关商品文档（直接使用用户查询文本进行向量匹配）
-            List<Document> documents = searchFromVectorStore(request);
-
-            // 步骤3：调用AI大模型进行智能分析和分类推荐
-            AISearchResult result = analyzeAndRecommendByAI(request, documents);
-           
-            // 步骤4：缓存搜索结果
-            cacheResult(cacheKey, result);
-            
-            // 步骤5：异步保存搜索历史（防止重复）
-            saveSearchHistoryAsync(request, result);
-
-            long endTime = System.currentTimeMillis();
-            log.info("⏱️ search方法执行时间(完整): {} ms", (endTime - startTime));
-            return result;
-
-        } catch (Exception e) {
-            long endTime = System.currentTimeMillis();
-            log.error("AI智能搜索失败，耗时: {} ms, 错误: {}", (endTime - startTime), e.getMessage(), e);
-            throw new RuntimeException("AI服务调用失败，请稍后再试", e);
+        // 1. 查询规范化：
+        String normalizedQuery = normalizeQuery(request.getKeyword());
+        if (normalizedQuery.isBlank()) {
+            log.warn("[{}] 规范化后查询为空", traceId);
+            return new AISearchResult(null, Collections.emptyList());
         }
+
+
+    //生成key
+        String candidateCacheKey = generateCandidateCacheKey(normalizedQuery);
+        // 2. 优先读取关键词召回、向量召回和 RRF 融合后的候选缓存。
+        // 候选缓存不包含预算，命中后仍然要执行本次请求的业务重排。
+        List<ScoredProduct> fusedCandidates = getCachedCandidates(candidateCacheKey, traceId);
+
+
+            //未命中：走正常流程
+            // 3. 双路召回
+        if (fusedCandidates == null) {
+            long recallStart = System.currentTimeMillis();
+
+            List<ScoredProduct> keywordCandidates = keywordRecall(normalizedQuery, traceId);
+            List<ScoredProduct> vectorCandidates = vectorRecall(normalizedQuery, traceId);
+
+
+            log.info("[{}] 召回完成 - 关键词: {}, 向量: {}, 耗时: {}ms",
+                    traceId, keywordCandidates.size(), vectorCandidates.size(),
+                    System.currentTimeMillis() - recallStart);
+
+            // 4. RRF 融合
+            long fusionStart = System.currentTimeMillis();
+            fusedCandidates = rrfFusion(keywordCandidates, vectorCandidates);
+            log.info("[{}] RRF融合完成 - 候选数: {}, 耗时: {}ms",
+                    traceId, fusedCandidates.size(), System.currentTimeMillis() - fusionStart);
+            cacheCandidates(candidateCacheKey, fusedCandidates, traceId);
+        }
+
+
+
+
+        // 5. 业务重排：当前业务加分策略只是很浅的很普通的加分策略，后面还要专门修改
+        long rerankStart = System.currentTimeMillis();
+        List<RankedProduct> rerankedProducts = businessRerank(
+            fusedCandidates, normalizedQuery, request.getBudget(), traceId);
+        log.info("[{}] 业务重排完成 - 候选数: {}, 耗时: {}ms",
+            traceId, rerankedProducts.size(), System.currentTimeMillis() - rerankStart);
+
+        // 6. 取 Top N 并回查 MySQL
+        long hydrateStart = System.currentTimeMillis();
+        List<Long> topProductIds = rerankedProducts.stream()
+            .limit(FINAL_TOP_N)
+            .map(RankedProduct::getProductId)
+            .collect(Collectors.toList());
+
+        if (topProductIds.isEmpty()) {
+            log.warn("[{}] 重排后无结果", traceId);
+            return new AISearchResult(null, Collections.emptyList());
+        }
+
+        List<ProductInfo> products = hydrateProducts(topProductIds, rerankedProducts);
+        log.info("[{}] MySQL回查完成 - 耗时: {}ms", traceId, System.currentTimeMillis() - hydrateStart);
+
+        // 7. 构建响应
+        String queryId = "q_" + UUID.randomUUID().toString().replace("-", "");
+        AISearchResult result = new AISearchResult(queryId, products);
+
+        // 8. 保存搜索历史(userId可为null,表示未登录搜索)
+        if (userId != null) {
+            saveSearchHistory(userId, queryId, normalizedQuery, request.getBudget(), topProductIds);
+        }
+
+        long totalTime = System.currentTimeMillis() - startTime;
+        log.info("[{}] 搜索完成 - 返回 {} 个结果，总耗时: {}ms", traceId, products.size(), totalTime);
+
+        return result;
     }
 
     /**
-     * 生成缓存key（基于搜索内容，不包含userId，实现跨用户缓存共享）
-     * 只要 keyword、budget、gender 相同，就使用同一个缓存
+     * 查询规范化
+     * - 去除多余空白、标点
+     * - 同义词映射
+     * - budget/gender 不进入向量文本
      */
-    private String generateCacheKey(AISearchRequest request) {
-        String semanticQuestion = buildSemanticQuestion(request);
-        // ⚠️ 关键修改：移除 userId，只基于搜索内容生成缓存 key
-        String rawKey = String.format("%s", semanticQuestion);
-        return CACHE_KEY_PREFIX + MD5.create().digestHex(rawKey);
+    private String normalizeQuery(String keyword) {
+        if (keyword == null || keyword.isBlank()) {
+            return "";
+        }
+
+        // 去除多余空白和标点
+        String normalized = keyword.trim()
+            .replaceAll("[\\s\\p{Punct}]+", " ")
+            .toLowerCase();
+
+        // 同义词映射(可扩展为配置文件)
+        normalized = normalized
+            .replace("跑步鞋", "跑鞋")
+            .replace("降噪耳机", "主动降噪耳机");
+
+        return normalized.trim();
     }
 
-    private String buildSemanticQuestion(AISearchRequest request) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(request.getKeyword());
-        if (request.getBudget() != null) {
-            sb.append(" 预算").append(request.getBudget());
-        }
-        if (request.getGender() != null) {
-            sb.append(" 性别").append(request.getGender());
-        }
-        return sb.toString();
-    }
-
-//    @SuppressWarnings("unchecked")
-    private AISearchResult getCachedResult(String cacheKey) {
-        try {
-            Object cached = redisTemplate.opsForValue().get(cacheKey);
-            if (cached instanceof AISearchResult) {
-                return (AISearchResult) cached;
-            }
-            return null;
-        } catch (Exception e) {
-            log.warn("读取缓存失败: {}", e.getMessage());
-            return null;
-        }
-    }
-
-    private void cacheResult(String cacheKey, AISearchResult result) {
-        try {
-            redisTemplate.opsForValue().set(cacheKey, result, CACHE_TTL_MINUTES, TimeUnit.MINUTES);
-            log.info("💾 搜索结果已缓存: key={}, TTL={}分钟", cacheKey, CACHE_TTL_MINUTES);
-        } catch (Exception e) {
-            log.warn("写入缓存失败: {}", e.getMessage());
-        }
-    }
-
-    @Async
-    public void saveSearchHistoryAsync(AISearchRequest request, AISearchResult result) {
-        try {
-            String semanticQuestion = buildSemanticQuestion(request);
-            Long userId = Long.parseLong(request.getUserId());
-            
-            // 检查是否已存在相同的搜索记录（防止重复）
-            int existCount = userSearchRecordMapper.countByUserIdAndKeyword(userId, semanticQuestion);
-            if (existCount > 0) {
-                log.info("🔍 搜索历史已存在，跳过保存: userId={}, keyword={}", userId, semanticQuestion);
-                return;
-            }
-            
-            // 提取所有商品名称作为搜索结果
-            List<String> productNames = new ArrayList<>();
-            if (result != null && result.list() != null) {
-                result.list().forEach(product -> {
-                    if (product.name() != null && !product.name().isEmpty()) {
-                        productNames.add(product.name());
-                    }
-                });
-            }
-            
-            com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            String resultProductIdsJson = objectMapper.writeValueAsString(productNames);
-
-            UserSearchRecord record = new UserSearchRecord();
-            record.setUserId(userId);
-            record.setKeyword(semanticQuestion);
-            record.setResultProductIds(resultProductIdsJson);
-            
-            userSearchRecordMapper.insert(record);
-            
-            log.info("📊 搜索历史已保存到MySQL: userId={}, keyword={}, 商品数={}", 
-                    userId, semanticQuestion, productNames.size());
-                    
-        } catch (Exception e) {
-            log.warn("⚠️ 保存搜索历史失败: {}", e.getMessage());
-            // 不抛出异常，避免影响主流程
-        }
-    }
+//    /**
+//     * 预算分桶(避免每个具体预算值产生不同缓存)
+//     */
+//    private String getBudgetBucket(Double budget) {
+//        if (budget == null) return "any";
+//        if (budget <= 500) return "500";
+//        if (budget <= 1000) return "1000";
+//        if (budget <= 2000) return "2000";
+//        if (budget <= 5000) return "5000";
+//        return "5000+";
+//    }
 
     /**
-     * 通过向量数据库检索相关商品文档（使用text-embedding-v4模型自动向量化查询）
+     * 关键词召回(MySQL FULLTEXT)
      */
-    private List<Document> searchFromVectorStore(AISearchRequest request) {
+    private List<ScoredProduct> keywordRecall(String normalizedQuery, String traceId) {
+        if (normalizedQuery.isBlank()) {
+            return Collections.emptyList();
+        }
+
+
         try {
-            String queryText = buildSemanticQuestion(request);
-            log.info("开始向量搜索，查询: {}", queryText);
-
-            // VectorStore会自动使用配置的text-embedding-v4模型将queryText向量化，然后与商品向量进行相似度匹配
-            SearchRequest searchRequest = SearchRequest.builder()
-                    .query(queryText)
-                    .topK(3)  // 召回候选商品数量
-                    .similarityThreshold(0.7)  // 设置相似度阈值，过滤不相关的商品
-                    .build();
-
-            List<Document> results = vectorStore.similaritySearch(searchRequest);
-
-            log.info("向量搜索完成，找到 {} 个相关商品（相似度 >= 0.8）", results.size());
-
-            // 打印搜索结果用于调试
-            if (!results.isEmpty()) {
-                for (int i = 0; i < Math.min(5, results.size()); i++) {
-                    Document doc = results.get(i);
-                    String contentPreview = doc.getText();
-                    if (contentPreview != null && contentPreview.length() > 50) {
-                        contentPreview = contentPreview.substring(0, 50) + "...";
-                    }
-                    log.debug("商品{}: {} (score: {})", i + 1, contentPreview, doc.getScore());
-                }
-            } else {
-                log.warn("⚠️ 未找到任何相关商品，尝试降低相似度阈值...");
-                // 如果没有结果，降低阈值重试
-                searchRequest = SearchRequest.builder()
-                        .query(queryText)
-                        .topK(10)
-                        .similarityThreshold(0.5)
-                        .build();
-                results = vectorStore.similaritySearch(searchRequest);
-                log.info("降低阈值后找到 {} 个商品", results.size());
-            }
-
-            return results;
+            String keywordQuery = expandKeywordQuery(normalizedQuery);
+            List<ProductKeywordHit> products = productMapper.fullTextSearch(keywordQuery, KEYWORD_TOP_K);
+            return products.stream()
+                .map(hit -> new ScoredProduct(hit.getProductId(), hit.getRelevance(), "keyword"))
+                .collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("向量数据库搜索失败: {}", e.getMessage(), e);
-            log.warn("⚠️ 由于向量搜索失败，返回空列表。请检查阿里云DashScope账户状态或API配置。");
-            // 返回空列表，让AI分析阶段能够处理（虽然没有上下文，但至少不会崩溃）
+            log.error("[{}] 关键词召回失败", traceId, e);
             return Collections.emptyList();
         }
     }
 
     /**
-     * 使用AI大模型分析并生成分类推荐
+     * 只扩展关键词召回，不改变向量查询和后续业务匹配使用的规范化查询。
      */
-    private AISearchResult analyzeAndRecommendByAI(AISearchRequest request, List<Document> documents) {
+    private String expandKeywordQuery(String normalizedQuery) {
+        List<String> terms = new ArrayList<>();
+        terms.add(normalizedQuery);
 
-
-        // 构建商品信息文本
-        String productContext = buildProductContext(documents);
-
-        // 检查是否有商品数据
-        if ("暂无相关商品数据".equals(productContext)) {
-            log.warn("⚠️ 没有可用的商品数据，返回空结果。建议：1) 充值阿里云账户 2) 检查商品数据是否已导入向量数据库");
-            return new AISearchResult(Collections.emptyList());
+        if (normalizedQuery.contains("iphone")) {
+            terms.add("苹果手机");
+        }
+        if (normalizedQuery.contains("apple")) {
+            terms.add("苹果");
+        }
+        if (normalizedQuery.contains("跑鞋")) {
+            terms.add("跑步鞋");
+        }
+        if (normalizedQuery.contains("主动降噪耳机")) {
+            terms.add("降噪耳机");
         }
 
-        // 构建AI提示词
-        Prompt prompt = buildPrompt(request, productContext);
+        return String.join(" ", terms);
+    }
 
-        // 调用AI模型，直接返回结构化对象
+    /**
+     * 向量召回(Embedding + Redis Vector Store)
+     */
+    private List<ScoredProduct> vectorRecall(String normalizedQuery, String traceId) {
+        if (normalizedQuery.isBlank()) {
+            return Collections.emptyList();
+        }
+
         try {
-            long startTime = System.currentTimeMillis();
-            log.debug("发送 Prompt 到大模型，长度: {} 字符", prompt.getContents().length());
-            
-            AISearchResult result = qwenChatClient.prompt(prompt)
-                    .call()
-                    .entity(AISearchResult.class);
+            SearchRequest searchRequest = SearchRequest.builder()
+                .query(normalizedQuery)
+                .topK(VECTOR_TOP_K)
+                .similarityThreshold(vectorThreshold)
+                .build();
+            // 用户问题向量化由 Spring AI 的 RedisVectorStore 在 similaritySearch() 内部完成。
+            List<Document> docs = vectorStore.similaritySearch(searchRequest);
 
-            if (result == null || result.list() == null || result.list().isEmpty()) {
-                log.warn("⚠️ AI 返回结果为空或无商品列表");
-                return new AISearchResult(Collections.emptyList());
-            }
-
-            log.info("✅ AI智能搜索成功，返回 {} 个商品", result.list().size());
-            long endTime = System.currentTimeMillis();
-            log.info("⏱️ AI智能搜索耗时: {} ms", (endTime - startTime));
-            return result;
-            
-        } catch(Exception e){
-            log.error("❌ AI智能搜索解析失败: {}", e.getMessage(), e);
-            throw new RuntimeException("AI服务响应异常，请稍后再试", e);
-        }
-    }
-
-    /**
-     * 构建商品信息上下文（AI可读的自然语言格式）
-     * 注意：由于 goods.json 是纯文本格式，Document 的 content 包含原始文本
-     * 需要从 content 中提取结构化信息，而不是从 metadata
-     */
-    private String buildProductContext(List<Document> documents) {
-        if (CollUtil.isEmpty(documents)) {
-            log.warn("⚠️ 向量数据库未找到相关商品！documents 为空");
-            return "暂无相关商品数据";
-        }
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("以下是 ").append(documents.size()).append(" 个候选商品的详细信息：\n\n");
-
-        for (int i = 0; i < documents.size(); i++) {
-            Document doc = documents.get(i);
-            
-            // ✅ 关键修正：从 content 获取原始文本，而不是从 metadata
-            String content = doc.getText();
-            
-            if (content != null && !content.isEmpty()) {
-                // 直接使用原始文本内容（已包含商品名、价格等完整信息）
-                sb.append("【商品 ").append(i + 1).append("】\n");
-                sb.append(content.trim()).append("\n\n");
-            } else {
-                log.warn("文档 {} 的内容为空", i);
-            }
-        }
-
-        log.debug("构建的商品上下文长度: {} 字符", sb.length());
-        return sb.toString();
-    }
-
-    /**
-     * 从 metadata 中获取值，尝试多个可能的 key 名称
-     */
-    private String getMetadataValue(Map<String, Object> metadata, String... possibleKeys) {
-        for (String key : possibleKeys) {
-            Object value = metadata.get(key);
-            if (value != null) {
-                return value.toString();
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 构建AI提示词（使用PromptTemplate自动替换占位符）
-     */
-    private Prompt buildPrompt(AISearchRequest request, String productContext) {
-        try {
-            // 处理预算字段
-            String budgetStr = "";
-            if (request.getBudget() != null) {
-                budgetStr = "- 预算: " + request.getBudget() + "元\n";
-            }
-                
-            // 处理性别字段
-            String genderStr = "";
-            if (request.getGender() != null) {
-                genderStr = "- 性别: " + request.getGender() + "\n";
-            }
-                
-            // 读取提示词模板
-            String templateContent = new String(promptTemplateResource.getInputStream().readAllBytes());
-            
-            // 使用 PromptTemplate 自动替换占位符
-            PromptTemplate promptTemplate = new PromptTemplate(templateContent);
-            
-            // 创建参数映射
-            Map<String, Object> variables = new HashMap<>();
-            variables.put("keyword", request.getKeyword());
-            variables.put("budget", budgetStr);
-            variables.put("gender", genderStr);
-            variables.put("productContext", productContext);
-            
-            // 渲染模板并创建 Prompt
-            Prompt prompt = promptTemplate.create(variables);
-                
-            log.debug("✅ Prompt 模板渲染成功，长度: {}", prompt.getContents().length());
-                
-            return prompt;
-                
+            return docs.stream()
+                .filter(doc -> doc.getMetadata().containsKey("productId"))
+                .map(doc -> {
+                    Long productId = Long.parseLong(doc.getMetadata().get("productId").toString());
+                    Double score = doc.getScore() != null ? doc.getScore() : 0.0;
+                    return new ScoredProduct(productId, score, "vector");
+                })
+                .collect(Collectors.toList());
         } catch (Exception e) {
-            log.error("❌ Prompt 模板渲染失败: {}", e.getMessage(), e);
-            throw new RuntimeException("Prompt 模板处理失败", e);
+            log.error("[{}] 向量召回失败", traceId, e);
+            return Collections.emptyList();
         }
     }
+
+    /**
+     * RRF融合(Reciprocal Rank Fusion)
+     * rrfScore = Σ 1/(k + rank)
+     */
+    private List<ScoredProduct> rrfFusion(List<ScoredProduct> keywordCandidates,
+                                          List<ScoredProduct> vectorCandidates) {
+        Map<Long, Double> rrfScores = new HashMap<>();
+
+        // 关键词路排名得分
+        for (int i = 0; i < keywordCandidates.size(); i++) {
+            Long productId = keywordCandidates.get(i).getProductId();
+            double rrfScore = 1.0 / (RRF_K + i + 1);
+            rrfScores.merge(productId, rrfScore, Double::sum);
+        }
+
+        // 向量路排名得分
+        for (int i = 0; i < vectorCandidates.size(); i++) {
+            Long productId = vectorCandidates.get(i).getProductId();
+            double rrfScore = 1.0 / (RRF_K + i + 1);
+            rrfScores.merge(productId, rrfScore, Double::sum);
+        }
+
+        // 按RRF分数降序
+        return rrfScores.entrySet().stream()
+            .map(e -> new ScoredProduct(e.getKey(), e.getValue(), "rrf"))
+            .sorted(Comparator.comparingDouble(ScoredProduct::getScore).reversed())
+            .collect(Collectors.toList());
+    }
+
+    /**
+     * 业务重排
+     * 特征:
+     * - 名称/品牌/分类精确命中
+     * - 预算适配(预算内优先,超预算比例)
+     * - 报价完整度(几个平台有价格)
+     */
+    private List<RankedProduct> businessRerank(List<ScoredProduct> candidates,
+                                               String normalizedQuery,
+                                               Double budget,
+                                               String traceId) {
+        if (candidates.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // 批量查询商品基本信息
+        List<Long> productIds = candidates.stream()
+            .map(ScoredProduct::getProductId)
+            .collect(Collectors.toList());
+
+        List<Product> products = productMapper.selectBatchIds(productIds);
+        Map<Long, Product> productMap = products.stream()
+            .collect(Collectors.toMap(Product::getId, p -> p));
+
+        // 批量查询最低价
+        Map<Long, Double> lowestPrices = new HashMap<>();
+        for (Long productId : productIds) {
+            Double minPrice = platformPriceMapper.selectMinPriceByProductId(productId);
+            if (minPrice != null) {
+                lowestPrices.put(productId, minPrice);
+            }
+        }
+
+        List<RankedProduct> rankedProducts = new ArrayList<>();
+
+        for (ScoredProduct candidate : candidates) {
+            Product product = productMap.get(candidate.getProductId());
+            if (product == null) continue;
+
+            double finalScore = candidate.getScore(); // RRF基础分
+            List<String> matchReasons = new ArrayList<>();
+
+            // 特征1: 名称精确匹配
+            if (product.getName().toLowerCase().contains(normalizedQuery)) {
+                finalScore += 3.0;
+                matchReasons.add("商品名称匹配");
+            }
+
+            // 特征2: 品牌匹配
+            if (product.getBrand() != null && normalizedQuery.contains(product.getBrand().toLowerCase())) {
+                finalScore += 1.5;
+                matchReasons.add("品牌匹配");
+            }
+
+            // 特征3: 分类匹配
+            if (product.getCategory() != null && normalizedQuery.contains(product.getCategory().toLowerCase())) {
+                finalScore += 1.0;
+                matchReasons.add("分类匹配");
+            }
+
+            // 特征4: 预算适配
+            Double lowestPrice = lowestPrices.get(product.getId());
+            if (budget != null && lowestPrice != null) {
+                if (lowestPrice <= budget) {
+                    finalScore += 3.0;
+                    matchReasons.add("最低价在预算内");
+                } else {
+                    double overBudgetRatio = (lowestPrice - budget) / budget;
+                    if (overBudgetRatio <= 0.2) {
+                        finalScore += 1.0;
+                        matchReasons.add("略超预算");
+                    } else {
+                        finalScore -= 2.0;
+                    }
+                }
+            }
+
+            // 特征5: 报价完整度(有几个平台)
+            int platformCount = platformPriceMapper.countByProductId(product.getId());
+            finalScore += platformCount * 0.5;
+
+            rankedProducts.add(RankedProduct.builder()
+                .productId(product.getId())
+                .finalScore(finalScore)
+                .matchReasons(matchReasons)
+                .build());
+        }
+
+        // 按最终分数降序
+        rankedProducts.sort(Comparator.comparingDouble(RankedProduct::getFinalScore).reversed());
+
+        return rankedProducts;
+    }
+
+    /**
+     * 回查MySQL,构建完整返回对象
+     */
+    private List<ProductInfo> hydrateProducts(List<Long> productIds,
+                                              List<RankedProduct> rankedProducts) {
+        if (productIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Map<Long, List<String>> matchReasonsMap = rankedProducts.stream()
+            .collect(Collectors.toMap(
+                RankedProduct::getProductId,
+                RankedProduct::getMatchReasons,
+                (a, b) -> a
+            ));
+        Map<Long, Product> productMap = productMapper.selectBatchIds(productIds).stream()
+            .collect(Collectors.toMap(Product::getId, p -> p));
+
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+        return productIds.stream()
+            .map(productId -> {
+                Product product = productMap.get(productId);
+                if (product == null) return null;
+
+                // 查询平台报价
+                List<PlatformPrice> prices = platformPriceMapper.selectByProductId(productId);
+                List<ProductInfo.PlatformInfo> platforms = prices.stream()
+                    .map(pp -> new ProductInfo.PlatformInfo(
+                        getPlatformName(pp.getPlatformId()),
+                        pp.getShopName(),
+                        pp.getPrice().doubleValue(),
+                        pp.getUpdatedAt() != null ? pp.getUpdatedAt().format(formatter) : null
+                    ))
+                    .collect(Collectors.toList());
+
+                // 设置标签(根据预算和价格)
+                String tag = "推荐考虑";
+                List<String> reasons = matchReasonsMap.getOrDefault(productId, Collections.emptyList());
+                if (reasons.contains("最低价在预算内")) {
+                    tag = "预算内选择";
+                } else if (reasons.contains("略超预算")) {
+                    tag = "略超预算";
+                }
+
+                return new ProductInfo(
+                    productId,
+                    product.getName(),
+                    product.getMainImage(),
+                    tag,
+                    reasons,
+                    platforms
+                );
+            })
+            .filter(Objects::nonNull)
+            .collect(Collectors.toList());
+    }
+
+    /**
+     * 获取平台名称(简化处理,实际应查platform表)
+     */
+    private String getPlatformName(Integer platformId) {
+        // 简化映射,实际应注入PlatformMapper查询
+        Map<Integer, String> platformNames = Map.of(
+            1, "京东",
+            2, "天猫",
+            3, "拼多多",
+            4, "抖音"
+        );
+        return platformNames.getOrDefault(platformId, "未知平台");
+    }
+
+    /**
+     * 保存搜索历史
+     */
+    private void saveSearchHistory(Long userId, String queryId, String normalizedQuery,
+                                   Double budget, List<Long> resultProductIds) {
+        try {
+            UserSearchRecord record = new UserSearchRecord();
+            record.setUserId(userId);
+            record.setQueryId(queryId);
+            record.setKeyword(normalizedQuery);
+            record.setBudget(budget);
+            record.setResultCount(resultProductIds.size());
+            record.setResultProductIds(resultProductIds.stream()
+                .map(String::valueOf)
+                .collect(Collectors.joining(",")));
+            record.setIndexVersion(INDEX_VERSION);
+            record.setRankerVersion(RANKER_VERSION);
+            record.setCreatedAt(LocalDateTime.now());
+
+            searchRecordMapper.insert(record);
+        } catch (Exception e) {
+            log.error("保存搜索历史失败 - userId: {}, queryId: {}", userId, queryId, e);
+        }
+    }
+
+    // ==================== 缓存相关 ====================
+
+   private String generateCandidateCacheKey(String normalizedQuery) {
+        String queryHash= SecureUtil.md5(normalizedQuery);
+        return String.format(
+                "%s:%s:%s:%s",
+                CANDIDATE_CACHE_PREFIX,
+                INDEX_VERSION,
+                RETRIEVAL_VERSION,  //关键词召回、向量召回、RRF 版本
+                queryHash          //规范化查询的 MD5
+        );
+   }
+
+   //获取缓存结果
+    private List<ScoredProduct> getCachedCandidates(
+            String key,
+            String traceId
+    ) {
+        if (!searchCacheEnabled) {
+            return null;
+        }
+
+        try {
+            String json = redisTemplate.opsForValue().get(key);
+
+            if (json == null || json.isBlank()) {
+                return null;
+            }
+
+            CandidateCachePayload payload =
+                    objectMapper.readValue(
+                            json,
+                            CandidateCachePayload.class
+                    );
+
+            if (payload.schemaVersion() != 1
+                    || payload.candidates() == null
+                    || payload.candidates().isEmpty()) {
+                redisTemplate.delete(key);
+                return null;
+            }
+
+            log.info("[{}] 命中搜索候选缓存，候选数: {}",
+                    traceId,
+                    payload.candidates().size());
+
+            return payload.candidates().stream()
+                    .map(item -> new ScoredProduct(
+                            item.productId(),
+                            item.score(),
+                            "rrf-cache"
+                    ))
+                    .toList();
+
+        } catch (Exception e) {
+            log.warn("[{}] 搜索候选缓存读取失败，按未命中处理",
+                    traceId, e);
+
+            return null;
+        }
+    }
+
+//写入缓存
+    private void cacheCandidates(
+            String key,
+            List<ScoredProduct> candidates,
+            String traceId
+    ) {
+        if (!searchCacheEnabled
+                || candidates == null
+                || candidates.isEmpty()) {
+            return;
+        }
+
+        try {
+            List<CandidateCacheItem> items = candidates.stream()
+                    .map(candidate -> new CandidateCacheItem(
+                            candidate.getProductId(),
+                            candidate.getScore()
+                    ))
+                    .toList();
+
+            CandidateCachePayload payload =
+                    new CandidateCachePayload(1, items);
+
+            String json = objectMapper.writeValueAsString(payload);
+
+            redisTemplate.opsForValue().set(
+                    key,
+                    json,
+                    searchCacheTtlSeconds,
+                    TimeUnit.SECONDS
+            );
+
+            log.info("[{}] 搜索候选缓存写入成功，候选数: {}",
+                    traceId, items.size());
+
+        } catch (Exception e) {
+            log.warn("[{}] 搜索候选缓存写入失败，不影响本次搜索",
+                    traceId, e);
+        }
+    }
+    @Override
+    public void rebuildVectorIndex() {
+        log.info("触发向量索引重建");
+        throw new UnsupportedOperationException("向量索引重建由InitVectorDatabaseConfig实现");
+    }
+
+    // ==================== 内部数据类 ====================
+
+    @lombok.Data
+    @lombok.AllArgsConstructor
+    private static class ScoredProduct {
+        private Long productId;
+        private Double score;
+        private String source; // "keyword" | "vector" | "rrf"
+    }
+
+    @lombok.Data
+    @lombok.Builder
+    private static class RankedProduct {
+        private Long productId;
+        private Double finalScore;
+        private List<String> matchReasons;
+    }
+
+
+
 
 
 }

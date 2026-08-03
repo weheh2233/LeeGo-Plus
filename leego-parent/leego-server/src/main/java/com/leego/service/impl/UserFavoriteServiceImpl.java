@@ -1,27 +1,36 @@
 package com.leego.service.impl;
 
-
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leego.constant.ResultCode;
 import com.leego.dto.AddFavoriteDTO;
 import com.leego.dto.PageQuery;
+import com.leego.entity.PlatformPrice;
+import com.leego.entity.Product;
 import com.leego.entity.UserFavorite;
 import com.leego.exception.BusinessException;
+import com.leego.mapper.PlatformPriceMapper;
+import com.leego.mapper.ProductMapper;
 import com.leego.mapper.UserFavoriteMapper;
 import com.leego.result.PageResult;
 import com.leego.service.UserFavoriteService;
 import com.leego.vo.FavoriteIdVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /**
  * 用户收藏服务实现类
+ *
+ * 安全设计：
+ * - 只接收 productId，不信任客户端传递的商品信息
+ * - 从 MySQL 查询商品事实数据生成可信快照
+ * - userId 从 JWT Token 中获取
  */
 @Slf4j
 @Service
@@ -29,104 +38,95 @@ import java.util.stream.Collectors;
 public class UserFavoriteServiceImpl implements UserFavoriteService {
 
     private final UserFavoriteMapper userFavoriteMapper;
-    @Autowired
-    private com.leego.mapper.ProductMapper productMapper;
-    
+    private final ProductMapper productMapper;
+    private final PlatformPriceMapper platformPriceMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
     /**
      * 新增收藏
      *
-     * @param addFavoriteDTO 收藏请求参数
+     * @param addFavoriteDTO 收藏请求参数（只包含 productId）
      * @param tokenUserId Token中解析的用户ID
      * @return 收藏记录ID
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public FavoriteIdVO addFavorite(AddFavoriteDTO addFavoriteDTO, Long tokenUserId) {
+        // 1. 参数校验
         if (addFavoriteDTO == null || addFavoriteDTO.getProductId() == null) {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }
 
-        Long requestUserId = parseUserId(addFavoriteDTO.getUserId());
-        if (!requestUserId.equals(tokenUserId)) {
-            log.warn("用户ID校验失败: requestUserId={}, tokenUserId={}", requestUserId, tokenUserId);
-            throw new BusinessException(403, "用户身份验证失败");
+        if (tokenUserId == null) {
+            throw new BusinessException(403, "用户未登录");
         }
 
+        Long productId = addFavoriteDTO.getProductId();
+
+        // 2. 检查是否已收藏
         UserFavorite existingFavorite = userFavoriteMapper.selectByUserIdAndProductId(
-                tokenUserId,
-                addFavoriteDTO.getProductId()
+            tokenUserId,
+            productId
         );
 
         if (existingFavorite != null) {
-            log.info("商品已收藏，无需重复添加: userId={}, productId={}", tokenUserId, addFavoriteDTO.getProductId());
+            log.info("商品已收藏，无需重复添加: userId={}, productId={}", tokenUserId, productId);
             throw new BusinessException(400, "该商品已在收藏夹中");
         }
 
-        // 优先使用 DTO 中的商品信息（支持 RAG 返回的非数据库商品）
-        String productName = addFavoriteDTO.getProductName();
-        String productImage = addFavoriteDTO.getProductImage();
-        java.math.BigDecimal productPrice = addFavoriteDTO.getProductPrice();
-        List<AddFavoriteDTO.PlatformPriceDTO> productPlatforms = addFavoriteDTO.getProductPlatforms();
-        
-        // 验证必填字段
-        if (productPrice == null) {
-            log.warn("商品价格不能为空: productId={}", addFavoriteDTO.getProductId());
-            throw new BusinessException(400, "商品价格不能为空");
-        }
-        
-        if (productName == null || productName.isEmpty()) {
-            log.warn("商品名称不能为空: productId={}", addFavoriteDTO.getProductId());
-            throw new BusinessException(400, "商品名称不能为空");
-        }
-        
-        if (productImage == null || productImage.isEmpty()) {
-            log.warn("商品图片不能为空: productId={}", addFavoriteDTO.getProductId());
-            throw new BusinessException(400, "商品图片不能为空");
-        }
-        
-        // 验证平台价格信息
-        if (productPlatforms == null || productPlatforms.isEmpty()) {
-            log.warn("商品平台价格信息不能为空: productId={}", addFavoriteDTO.getProductId());
-            throw new BusinessException(400, "商品平台价格信息不能为空");
+        // 3. 从 MySQL 查询商品事实数据（不信任客户端）
+        Product product = productMapper.selectById(productId);
+        if (product == null) {
+            log.warn("商品不存在: productId={}", productId);
+            throw new BusinessException(404, "商品不存在");
         }
 
-        // 将 DTO 转换为实体类的内部类
-        List<UserFavorite.PlatformPriceInfo> platformPriceInfos = productPlatforms.stream()
-                .map(dto -> UserFavorite.PlatformPriceInfo.builder()
-                        .platform(dto.getPlatform())
-                        .shopName(dto.getShopName())
-                        .price(dto.getPrice())
-                        .build())
-                .collect(Collectors.toList());
+        // 4. 查询商品的所有平台价格
+        List<PlatformPrice> platformPrices = platformPriceMapper.selectByProductId(productId);
+        if (platformPrices.isEmpty()) {
+            log.warn("商品没有可用的平台报价: productId={}", productId);
+            throw new BusinessException(400, "该商品暂无可用报价");
+        }
 
+        // 5. 计算最低价格
+        BigDecimal minPrice = platformPrices.stream()
+            .map(PlatformPrice::getPrice)
+            .min(BigDecimal::compareTo)
+            .orElse(BigDecimal.ZERO);
+
+        // 6. 生成平台价格快照（JSON）
+        String platformPricesJson = buildPlatformPricesJson(platformPrices);
+
+        // 7. 创建收藏记录（使用 MySQL 的可信数据）
         UserFavorite userFavorite = UserFavorite.builder()
-                .userId(tokenUserId)
-                .productId(addFavoriteDTO.getProductId())
-                .productName(productName)
-                .productImage(productImage)
-                .productPrice(productPrice)
-                .productPlatforms(platformPriceInfos)
-                .build();
+            .userId(tokenUserId)
+            .productId(productId)
+            .productName(product.getName())
+            .productImage(product.getMainImage())
+            .productPrice(minPrice)
+            .productPlatforms(platformPricesJson)  // JSON 字符串
+            .build();
 
         int rows = userFavoriteMapper.insert(userFavorite);
 
         if (rows <= 0) {
-            log.error("收藏插入失败: userId={}, productId={}", tokenUserId, addFavoriteDTO.getProductId());
+            log.error("收藏插入失败: userId={}, productId={}", tokenUserId, productId);
             throw new BusinessException(500, "收藏失败，请稍后重试");
         }
 
-        log.info("收藏成功: userId={}, productId={}, productName={}",
-                tokenUserId, addFavoriteDTO.getProductId(), productName);
+        log.info("收藏成功: userId={}, productId={}, productName={}, minPrice={}",
+            tokenUserId, productId, product.getName(), minPrice);
 
+        // 8. 返回结果
         return FavoriteIdVO.builder()
-                .favoriteId(userFavorite.getId())
-                .userId(String.valueOf(tokenUserId))
-                .productId(addFavoriteDTO.getProductId())
-                .productName(productName)
-                .mainImage(productImage)
-                .productPrice(productPrice)
-                .favoritedAt(userFavorite.getCreatedAt())
-                .build();
+            .favoriteId(userFavorite.getId())
+            .userId(String.valueOf(tokenUserId))
+            .productId(productId)
+            .productName(product.getName())
+            .mainImage(product.getMainImage())
+            .productPrice(minPrice)
+            .favoritedAt(userFavorite.getCreatedAt())
+            .build();
     }
 
     /**
@@ -149,11 +149,11 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
         int rows = userFavoriteMapper.deleteByIdAndUserId(favoriteId, tokenUserId);
 
         if (rows <= 0) {
-            log.warn("取消收藏失败，记录不存在或无权限: productId={}, userId={}", favoriteId, tokenUserId);
+            log.warn("取消收藏失败，记录不存在或无权限: favoriteId={}, userId={}", favoriteId, tokenUserId);
             throw new BusinessException(404, "收藏记录不存在或无权限操作");
         }
 
-        log.info("取消收藏成功: productId={}, userId={}", favoriteId, tokenUserId);
+        log.info("取消收藏成功: favoriteId={}, userId={}", favoriteId, tokenUserId);
     }
 
     /**
@@ -181,61 +181,95 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
         // 4. 分页查询收藏列表
         List<UserFavorite> favorites = userFavoriteMapper.selectPageByUserId(tokenUserId, offset, pageSize);
 
-        // 5. 转换为VO对象（返回完整字段）
+        // 5. 转换为VO对象
         List<FavoriteIdVO> records = favorites.stream()
-                .map(this::convertToFavoriteVO)
-                .collect(Collectors.toList());
+            .map(this::convertToFavoriteVO)
+            .collect(Collectors.toList());
 
         log.info("查询收藏列表成功: userId={}, total={}, pageNum={}, pageSize={}",
-                tokenUserId, total, pageNum, pageSize);
+            tokenUserId, total, pageNum, pageSize);
 
         // 6. 返回分页结果
         return new PageResult<>(total, records);
     }
 
     /**
-     * 将UserFavorite实体转换为FavoriteIdVO
-     *
-     * @param favorite 收藏实体
-     * @return 收藏VO
+     * 构建平台价格 JSON 字符串
      */
-    private FavoriteIdVO convertToFavoriteVO(UserFavorite favorite) {
-        // 将实体的 PlatformPriceInfo 转换为 VO 的 PlatformPriceVO
-        List<FavoriteIdVO.PlatformPriceVO> platformPriceVOs = null;
-        if (favorite.getProductPlatforms() != null && !favorite.getProductPlatforms().isEmpty()) {
-            platformPriceVOs = favorite.getProductPlatforms().stream()
-                    .map(info -> FavoriteIdVO.PlatformPriceVO.builder()
-                            .platform(info.getPlatform())
-                            .shopName(info.getShopName())
-                            .price(info.getPrice())
-                            .build())
-                    .collect(Collectors.toList());
-        }
+    private String buildPlatformPricesJson(List<PlatformPrice> platformPrices) {
+        try {
+            List<PlatformPriceSnapshot> snapshots = platformPrices.stream()
+                .map(pp -> new PlatformPriceSnapshot(
+                    pp.getPlatformId(),
+                    pp.getShopName(),
+                    pp.getPrice()
+                ))
+                .collect(Collectors.toList());
 
-        return FavoriteIdVO.builder()
-                .favoriteId(favorite.getId())
-                .userId(String.valueOf(favorite.getUserId()))
-                .productId(favorite.getProductId())
-                .productName(favorite.getProductName())
-                .mainImage(favorite.getProductImage())
-                .productPrice(favorite.getProductPrice())
-                .productPlatforms(platformPriceVOs)
-                .favoritedAt(favorite.getCreatedAt())
-                .build();
+            return objectMapper.writeValueAsString(snapshots);
+        } catch (JsonProcessingException e) {
+            log.error("平台价格序列化失败", e);
+            return "[]";
+        }
     }
 
     /**
-     * 解析用户ID字符串为Long类型
-     *
-     * @param userIdStr 用户ID字符串
-     * @return 用户ID
+     * 将UserFavorite实体转换为FavoriteIdVO
      */
-    private Long parseUserId(String userIdStr) {
+    private FavoriteIdVO convertToFavoriteVO(UserFavorite favorite) {
+        return FavoriteIdVO.builder()
+            .favoriteId(favorite.getId())
+            .userId(String.valueOf(favorite.getUserId()))
+            .productId(favorite.getProductId())
+            .productName(favorite.getProductName())
+            .mainImage(favorite.getProductImage())
+            .productPrice(favorite.getProductPrice())
+            .productPlatforms(parsePlatformPricesJson(favorite.getProductPlatforms()))
+            .favoritedAt(favorite.getCreatedAt())
+            .build();
+    }
+
+    /**
+     * 解析平台价格 JSON
+     */
+    private List<FavoriteIdVO.PlatformPriceVO> parsePlatformPricesJson(String json) {
+        if (json == null || json.isEmpty()) {
+            return List.of();
+        }
+
         try {
-            return Long.parseLong(userIdStr);
-        } catch (NumberFormatException e) {
-            log.error("用户ID格式错误: {}", userIdStr);
-            throw new BusinessException(400, "用户ID格式错误");
+            List<PlatformPriceSnapshot> snapshots = objectMapper.readValue(
+                json,
+                objectMapper.getTypeFactory().constructCollectionType(List.class, PlatformPriceSnapshot.class)
+            );
+
+            return snapshots.stream()
+                .map(s -> FavoriteIdVO.PlatformPriceVO.builder()
+                    .platform(String.valueOf(s.platformId))
+                    .shopName(s.shopName)
+                    .price(s.price)
+                    .build())
+                .collect(Collectors.toList());
+        } catch (JsonProcessingException e) {
+            log.error("解析平台价格 JSON 失败: {}", json, e);
+            return List.of();
+        }
+    }
+
+    /**
+     * 平台价格快照（用于 JSON 序列化）
+     */
+    private static class PlatformPriceSnapshot {
+        public Integer platformId;
+        public String shopName;
+        public BigDecimal price;
+
+        public PlatformPriceSnapshot() {}
+
+        public PlatformPriceSnapshot(Integer platformId, String shopName, BigDecimal price) {
+            this.platformId = platformId;
+            this.shopName = shopName;
+            this.price = price;
         }
     }
 }
