@@ -9,6 +9,11 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ProductInfo(
         /**
+         * 商品ID（MySQL 主键，用于收藏、分析闭环，不再使用名称哈希）
+         */
+        Long productId,
+
+        /**
          * 商品名称
          */
         String name,
@@ -19,9 +24,14 @@ public record ProductInfo(
         String img,
 
         /**
-         * 商品标签（如"性价比之选"、"当前热门选择"、"客户的选择"）
+         * 商品标签（如"预算内选择"、"略超预算"）
          */
         String tag,
+
+        /**
+         * 可解释匹配原因（如"跑鞋分类匹配"、"最低价在预算内"）
+         */
+        List<String> matchReasons,
 
         /**
          * 各平台商品信息列表
@@ -47,6 +57,11 @@ public record ProductInfo(
             /**
              * 商品价格
              */
-            Double price
+            Double price,
+
+            /**
+             * 报价更新时间（ISO 字符串，价格为离线演示快照，非实时价格）
+             */
+            String updatedAt
     ) {}
 }

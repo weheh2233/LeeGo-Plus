@@ -16,7 +16,10 @@ public class PlatformPrice implements Serializable {
     
     /** 关联平台ID */
     private Integer platformId;
-    
+
+    /** 店铺名称 */
+    private String shopName;
+
     /** 当前售价 */
     private BigDecimal price;
     

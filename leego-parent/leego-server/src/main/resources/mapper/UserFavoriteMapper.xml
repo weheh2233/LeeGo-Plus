@@ -9,15 +9,14 @@
         <result column="product_name" property="productName"/>
         <result column="product_image" property="productImage"/>
         <result column="product_price" property="productPrice"/>
-        <result column="product_platforms" property="productPlatforms" 
-                typeHandler="com.leego.config.PlatformPriceInfoTypeHandler"/>
+        <result column="product_platforms" property="productPlatforms"/>
         <result column="created_at" property="createdAt"/>
     </resultMap>
 
     <insert id="insert">
         INSERT INTO user_favorite (user_id, product_id, product_name, product_image, product_price, product_platforms, created_at)
-        VALUES (#{userId}, #{productId}, #{productName}, #{productImage}, #{productPrice}, 
-                #{productPlatforms, typeHandler=com.leego.config.PlatformPriceInfoTypeHandler}, NOW())
+        VALUES (#{userId}, #{productId}, #{productName}, #{productImage}, #{productPrice},
+                #{productPlatforms}, NOW())
     </insert>
 
     <select id="selectByUserIdAndProductId" resultMap="BaseResultMap">
