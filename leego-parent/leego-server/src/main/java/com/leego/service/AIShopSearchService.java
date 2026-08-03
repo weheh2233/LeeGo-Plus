@@ -3,15 +3,18 @@ package com.leego.service;
 import com.leego.dto.AISearchRequest;
 import com.leego.records.AISearchResult;
 
-/**
- * AI智能导购搜索服务接口
- */
 public interface AIShopSearchService {
-    
+
     /**
-     * AI智能商品搜索与推荐
-     * @param request 搜索请求
-     * @return 分类后的商品推荐结果
+     * 商品混合检索
+     * @param request 搜索请求（keyword + budget）
+     * @param userId JWT 中提取的用户 ID
+     * @return 搜索结果（含 queryId、productId、matchReasons）
      */
-    AISearchResult search(AISearchRequest request);
+    AISearchResult search(AISearchRequest request, Long userId);
+
+    /**
+     * 触发向量索引重建（管理端点，需鉴权）
+     */
+    void rebuildVectorIndex();
 }
