@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-// 本地后端地址
-const LOCAL_BACKEND_URL = 'http://127.0.0.1:8080/api/coze/chat';
+// 后端API地址 - 容器内使用服务名，本地开发使用 localhost
+const BACKEND_API_BASE_URL = process.env.INTERNAL_API_BASE_URL || 'http://localhost:8080';
+const CHAT_ENDPOINT = `${BACKEND_API_BASE_URL}/api/coze/chat`;
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,8 +14,8 @@ export async function POST(request: NextRequest) {
       content: m.content,
     }));
 
-    // 调用本地后端
-    const response = await fetch(LOCAL_BACKEND_URL, {
+    // 调用后端
+    const response = await fetch(CHAT_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
