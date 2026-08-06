@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 
-// 后端API基础URL - 恢复包含版本前缀
-const BACKEND_API_BASE_URL = 'http://localhost:8080/api/v1';
+// 后端API基础URL - 容器内使用服务名，本地开发使用 localhost
+const BACKEND_API_BASE_URL = process.env.INTERNAL_API_BASE_URL || 'http://localhost:8080';
+const API_PREFIX = '/api/v1';
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
     }
     
     // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     
     // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');
@@ -105,7 +106,7 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     
     // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');
@@ -148,7 +149,7 @@ export async function DELETE(request: NextRequest) {
     }
     
     // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}/${apiPath}`;
+    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');
