@@ -18,7 +18,6 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * OpenAI 兼容协议的聊天模型配置。
- *
  * 首页聊天走 DeepSeek 官方 API；商品深度分析走 A6API。
  * DashScope 仅继续承担当前的 Embedding 与向量检索职责。
  */
