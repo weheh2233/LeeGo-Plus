@@ -19,8 +19,8 @@
 ### 启动验证
 
 启动后访问：
-- 健康检查：http://localhost:8080/actuator/health
-- API 测试：http://localhost:8080/api/v1/product/search
+- 健康检查：http://localhost:8081/actuator/health
+- API 测试：http://localhost:8081/api/v1/product/search
 
 ### 常见问题
 
@@ -46,7 +46,7 @@ mvn clean install -DskipTests
 
 ### 端口占用
 
-如果 8080 端口被占用，在 `application-dev.yml` 中修改：
+如果 8081 端口被占用，在 `application-dev.yml` 中修改：
 ```yaml
 server:
   port: 8081

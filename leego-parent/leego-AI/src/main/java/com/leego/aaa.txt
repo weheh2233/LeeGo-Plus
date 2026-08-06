@@ -1,143 +1,88 @@
-AI 智能导购搜索接口文档 (修正版)
-1. 接口说明
-接口名称：AI 智能商品搜索与推荐
-接口描述：
-接收用户自然语言（模糊/精准）。
-将 msg 向量化存入 Redis（用于历史记录或后续分析）。
-结合用户预算、性别，通过 MCP/Toolcalling 或 RAG 检索商品。
-核心逻辑：结果按“性价比”、“热门”、“符合预算”等维度分类，每类严格限制最多返回 3 个商品。
-请求方式：POST
-请求路径：/api/v1/ai/shop/search
-2. 请求参数 (Request)
-表格
-参数名	类型	必填	示例值	说明
-msg	String	是	"推荐几双实战篮球鞋"	用户搜索关键词
-budget	Double	否	1500.0	用户预算，用于“符合预算”分类筛选
-gender	String	否	"男"	用户性别，用于过滤
-userId	String	是	"u_10086"	用户ID（用于Redis存储）
-JSON 请求示例：
-json
+AI 商品搜索接口文档
 
-编辑
+## 1. 接口
 
+- 方法：POST
+- 路径：`/api/v1/product/search`
+- 认证：需要登录，使用 `Authorization: Bearer <accessToken>`
+- 用户 ID：从 JWT 提取，客户端不传 `userId`
 
+搜索阶段不调用生成式大模型。后端执行 MySQL FULLTEXT 关键词召回、Redis Vector Store 向量召回、RRF 融合、候选过滤、业务重排和 MySQL 商品/报价回查。
 
+## 2. 请求参数
+
+```json
 {
-  "msg": "Nike Kobe 6 Protro",
-  "budget": 2200.0,
-  "gender": "男",
-  "userId": "u_10086"
+  "queryId": null,
+  "keyword": "瑜伽垫",
+  "budget": 500,
+  "pageNum": 1,
+  "pageSize": 3
 }
-3. 响应参数 (Response)
-响应结构严格遵循你提供的 Result<T> 类。
-通用结构：
-json
+```
 
-编辑
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `queryId` | String | 否 | 首次搜索为空；换一批时使用首次响应返回的值 |
+| `keyword` | String | 是 | 搜索关键词 |
+| `budget` | Double | 否 | 预算，参与业务重排，不是硬过滤条件 |
+| `pageNum` | Integer | 否 | 从 1 开始，默认 1 |
+| `pageSize` | Integer | 否 | 默认 3，允许 1 到 10 |
 
+换一批时，`queryId`、`keyword` 和 `budget` 必须与首次搜索一致，只递增 `pageNum`。未携带首次响应的 `queryId` 时，不能直接请求第 2 页。
 
+## 3. 响应结构
 
-{
-  "code": 200,          // Integer: 状态码 (200成功, 500失败)
-  "message": "success", // String: 提示信息
-  "data": { ... },      // T: 具体的业务数据 (见下文)
-  "timestamp": 1715840000000 // Long: 时间戳
-}
-data 字段详细结构 (业务数据)：
-data 是一个对象，包含不同的分类列表。每个列表最多包含 3 个商品对象。
-表格
-字段名	类型	说明
-costEffectiveList	List	性价比之选 (最多3个)
-hotList	List	热门/销量高 (最多3个)
-budgetMatchList	List	符合预算 (最多3个)
-exactMatchList	List	精准匹配 (如果是精准搜索，如型号完全匹配)
-similarList	List	近似产品 (如果是模糊搜索)
-Product 对象结构：
-表格
-字段名	类型	说明
-name	String	商品名称
-price	BigDecimal/String	商品价格
-platform	String	所属平台 (如 "Nike官网", "得物", "淘宝")
-url	String	商品链接/图片链接
-4. 响应示例 (Response Examples)
-场景 A：成功响应 (精准搜索)
-json
-
-编辑
-
-
-
+```json
 {
   "code": 200,
   "message": "success",
-  "timestamp": 1744797145123,
   "data": {
-    "exactMatchList": [
+    "queryId": "q_e76ba01fa8...",
+    "list": [
       {
-        "name": "Nike Kobe 6 Protro 'Grinch'",
-        "price": 2199.00,
-        "platform": "得物",
-        "url": "http://..."
-      },
-      {
-        "name": "Nike Kobe 6 Protro 'Reverse Grinch'",
-        "price": 2399.00,
-        "platform": "StockX",
-        "url": "http://..."
-      }
-      // 最多3个
-    ],
-    "costEffectiveList": [
-      {
-        "name": "Nike Kobe 6 Protro 'Mambacita'",
-        "price": 1999.00,
-        "platform": "淘宝",
-        "url": "http://..."
+        "productId": 48,
+        "name": "Keep 瑜伽垫 防滑加厚",
+        "img": null,
+        "tag": "预算内选择",
+        "matchReasons": ["最低价在预算内"],
+        "platforms": [
+          {
+            "platform": "京东",
+            "shopName": "官方旗舰店",
+            "price": 129.0,
+            "updatedAt": "2026-08-06 12:00:00"
+          }
+        ]
       }
     ],
-    "hotList": [],
-    "budgetMatchList": []
-  }
+    "pageNum": 1,
+    "pageSize": 3,
+    "total": 1,
+    "hasMore": false
+  },
+  "timestamp": 1785990859278
 }
-场景 B：成功响应 (模糊搜索 - 例如搜“篮球鞋”)
-json
+```
 
-编辑
+`platforms` 是 MySQL 中保存的离线报价快照，不代表实时电商价格。
 
+## 4. 搜索链路
 
+1. 规范化关键词。
+2. MySQL FULLTEXT 关键词召回，`topK=20`；单个中文字符使用 `LIKE` 兜底。
+3. DashScope Embedding + Redis Vector Store 向量召回，`topK=20`，默认相似度阈值 `0.68`。
+4. 使用 RRF：`Σ 1 / (60 + rank)`，两路重复商品累加后去重。
+5. 有词法命中时只保留词法相关候选；无词法命中时按最高 RRF 分数的相对阈值过滤，默认 `0.90`，并按当前 `pageSize` 保底。
+6. 业务重排：RRF 相关性、预算适配、信息完整度和商品搜索热度。
+7. 回查 MySQL 商品与平台报价，分页返回。
 
-{
-  "code": 200,
-  "message": "success",
-  "timestamp": 1744797145123,
-  "data": {
-    "costEffectiveList": [
-      { "name": "李宁 韦德之道 10", "price": 899.00, "platform": "京东", "url": "..." },
-      { "name": "安踏 狂潮 5", "price": 599.00, "platform": "天猫", "url": "..." },
-      { "name": "361度 AG4", "price": 499.00, "platform": "官方商城", "url": "..." }
-    ],
-    "hotList": [
-      { "name": "Nike Ja 2", "price": 799.00, "platform": "得物", "url": "..." },
-      { "name": "Jordan Luka 3", "price": 849.00, "platform": "得物", "url": "..." },
-      { "name": "Adidas AE1", "price": 729.00, "platform": "天猫", "url": "..." }
-    ],
-    "budgetMatchList": [
-       { "name": "李宁 韦德之道 10", "price": 899.00, "platform": "京东", "url": "..." },
-       { "name": "Nike Ja 2", "price": 799.00, "platform": "得物", "url": "..." }
-    ],
-    "similarList": []
-  }
-}
-场景 C：失败响应
-json
+向量召回异常会被隔离，关键词路仍可返回结果；候选缓存命中时会跳过两路召回和 RRF，预算仍在业务重排阶段生效。
 
-编辑
+## 5. 常见错误
 
-
-
-{
-  "code": 500,
-  "message": "AI服务调用超时，请稍后再试",
-  "timestamp": 1744797145123,
-  "data": null
-}
+| HTTP/业务码 | 场景 |
+| --- | --- |
+| 400 | 关键词为空、`pageNum` 小于 1、`pageSize` 不在 1 到 10、换一批缺少或错误的 `queryId` |
+| 401 | 未登录或 JWT 无效 |
+| 500 | 非预期服务异常；向量召回单独失败不会直接导致搜索接口失败 |

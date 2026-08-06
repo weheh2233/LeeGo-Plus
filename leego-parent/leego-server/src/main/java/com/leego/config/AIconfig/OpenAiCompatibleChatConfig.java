@@ -53,6 +53,8 @@ public class OpenAiCompatibleChatConfig {
         return createChatModel(analysisBaseUrl, analysisApiKey, analysisModelName, 0.2, observationRegistry);
     }
 
+
+
     @Bean("homeChatClient")
     public ChatClient homeChatClient(
             @Qualifier("homeChatModel") ChatModel homeChatModel,

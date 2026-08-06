@@ -1,6 +1,6 @@
 -- =====================================================
 -- LeeGo 商品演示数据导入脚本
--- 生成自 goods.json，共 75 条商品
+-- 生成自 goods.json，共 85 条商品
 -- =====================================================
 
 SET NAMES utf8mb4;
@@ -156,6 +156,26 @@ INSERT INTO product (product_code, name, brand, category, main_image) VALUES
   ('74', '特步_160X 3.0 竞速碳板跑鞋', '特步', '跑鞋', NULL);
 INSERT INTO product (product_code, name, brand, category, main_image) VALUES
   ('75', '特步_氢风6.0 跑步鞋', '特步', '跑鞋', NULL);
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('76', '耐克 LeBron Witness 8 实战篮球鞋', '耐克', '篮球鞋', NULL, '高帮实战篮球鞋，适合室内外球场，提供稳定支撑和缓震表现。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('77', '阿迪达斯 Harden Vol. 8 篮球鞋', '阿迪达斯', '篮球鞋', NULL, '后卫实战篮球鞋，强调启动速度、侧向支撑和抓地力，适合篮球训练和比赛。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('78', 'Jordan Luka 3 低帮篮球鞋', 'Jordan', '篮球鞋', NULL, '低帮篮球鞋，适合快速变向和突破，鞋底提供灵活响应与球场抓地力。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('79', '李宁 闪击10 实战篮球鞋', '李宁', '篮球鞋', NULL, '轻量实战篮球鞋，适合后卫和锋线球员，兼顾缓震、包裹和场地摩擦力。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('80', '安踏 狂潮5 Pro 篮球鞋', '安踏', '篮球鞋', NULL, '适合日常篮球训练和实战的篮球鞋，提供中底缓震、足部支撑和耐磨外底。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('81', '匹克 态极闪现3 篮球鞋', '匹克', '篮球鞋', NULL, '中帮实战篮球鞋，适合室内篮球场，注重脚踝保护、缓震回弹和稳定落地。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('82', '361° BIG3 5.0 Quick Pro 篮球鞋', '361°', '篮球鞋', NULL, '轻便篮球实战鞋，适合速度型球员，鞋底耐磨并兼顾急停、启动和横向移动。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('83', '安德玛 Curry 11 篮球鞋', '安德玛', '篮球鞋', NULL, '灵活型实战篮球鞋，适合快速跑动和外线投射，强调贴地感、包裹与抓地性能。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('84', '耐克 G.T. Cut 3 竞速篮球鞋', '耐克', '篮球鞋', NULL, '低帮竞速篮球鞋，适合快速变向和突破，兼顾轻量化、回弹和球场抓地表现。');
+INSERT INTO product (product_code, name, brand, category, main_image, description) VALUES
+  ('85', '阿迪达斯 D.O.N. Issue 6 篮球鞋', '阿迪达斯', '篮球鞋', NULL, '实战篮球鞋，适合室内外篮球运动，提供缓震脚感、稳定支撑和耐磨鞋底。');
 
 -- 插入平台价格数据
 INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
@@ -1058,5 +1078,125 @@ INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_availa
 INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
   SELECT id, 4, '特步官方旗舰店', 219, 1
   FROM product WHERE product_code = '75';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '耐克京东官方旗舰店', 629, 1
+  FROM product WHERE product_code = '76';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '耐克官方旗舰店', 619, 1
+  FROM product WHERE product_code = '76';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '耐克官方折扣店', 599, 1
+  FROM product WHERE product_code = '76';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '耐克抖音官方旗舰店', 639, 1
+  FROM product WHERE product_code = '76';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '阿迪达斯京东官方旗舰店', 729, 1
+  FROM product WHERE product_code = '77';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '阿迪达斯官方旗舰店', 719, 1
+  FROM product WHERE product_code = '77';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '阿迪达斯官方折扣店', 699, 1
+  FROM product WHERE product_code = '77';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '阿迪达斯抖音官方旗舰店', 739, 1
+  FROM product WHERE product_code = '77';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, 'Jordan京东官方旗舰店', 829, 1
+  FROM product WHERE product_code = '78';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, 'Jordan官方旗舰店', 819, 1
+  FROM product WHERE product_code = '78';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, 'Jordan官方折扣店', 799, 1
+  FROM product WHERE product_code = '78';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, 'Jordan抖音官方旗舰店', 839, 1
+  FROM product WHERE product_code = '78';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '李宁京东官方旗舰店', 499, 1
+  FROM product WHERE product_code = '79';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '李宁官方旗舰店', 489, 1
+  FROM product WHERE product_code = '79';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '李宁官方折扣店', 459, 1
+  FROM product WHERE product_code = '79';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '李宁抖音官方旗舰店', 509, 1
+  FROM product WHERE product_code = '79';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '安踏京东官方旗舰店', 569, 1
+  FROM product WHERE product_code = '80';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '安踏官方旗舰店', 559, 1
+  FROM product WHERE product_code = '80';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '安踏官方折扣店', 529, 1
+  FROM product WHERE product_code = '80';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '安踏抖音官方旗舰店', 579, 1
+  FROM product WHERE product_code = '80';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '匹克京东官方旗舰店', 929, 1
+  FROM product WHERE product_code = '81';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '匹克官方旗舰店', 919, 1
+  FROM product WHERE product_code = '81';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '匹克官方折扣店', 899, 1
+  FROM product WHERE product_code = '81';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '匹克抖音官方旗舰店', 949, 1
+  FROM product WHERE product_code = '81';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '361度京东官方旗舰店', 429, 1
+  FROM product WHERE product_code = '82';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '361度官方旗舰店', 419, 1
+  FROM product WHERE product_code = '82';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '361度官方折扣店', 399, 1
+  FROM product WHERE product_code = '82';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '361度抖音官方旗舰店', 439, 1
+  FROM product WHERE product_code = '82';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '安德玛京东官方旗舰店', 1129, 1
+  FROM product WHERE product_code = '83';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '安德玛官方旗舰店', 1119, 1
+  FROM product WHERE product_code = '83';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '安德玛官方折扣店', 1099, 1
+  FROM product WHERE product_code = '83';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '安德玛抖音官方旗舰店', 1149, 1
+  FROM product WHERE product_code = '83';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '耐克京东官方旗舰店', 779, 1
+  FROM product WHERE product_code = '84';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '耐克官方旗舰店', 769, 1
+  FROM product WHERE product_code = '84';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '耐克官方折扣店', 749, 1
+  FROM product WHERE product_code = '84';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '耐克抖音官方旗舰店', 789, 1
+  FROM product WHERE product_code = '84';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 1, '阿迪达斯京东官方旗舰店', 679, 1
+  FROM product WHERE product_code = '85';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 2, '阿迪达斯官方旗舰店', 669, 1
+  FROM product WHERE product_code = '85';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 3, '阿迪达斯官方折扣店', 649, 1
+  FROM product WHERE product_code = '85';
+INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_available)
+  SELECT id, 4, '阿迪达斯抖音官方旗舰店', 689, 1
+  FROM product WHERE product_code = '85';
 
 -- 导入完成
