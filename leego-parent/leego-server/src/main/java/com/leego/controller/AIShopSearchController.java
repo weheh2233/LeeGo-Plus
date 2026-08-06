@@ -30,9 +30,9 @@ public class AIShopSearchController {
     /**
      * AI智能商品搜索与推荐
      *
-     * @param request 搜索请求（JSON格式）
+     * @param request 搜索请求（JSON格式）；换一批需沿用首次响应的 queryId 并递增 pageNum
      * @param userId 用户ID（从JWT Token中提取，可为null）
-     * @return 商品推荐结果
+     * @return 商品推荐结果，包含 pageNum、pageSize、total 和 hasMore
      */
     @PostMapping("/search")
     public Result<AISearchResult> search(
@@ -45,7 +45,19 @@ public class AIShopSearchController {
 
             // 参数校验
             if (request.getKeyword() == null || request.getKeyword().trim().isEmpty()) {
-                return Result.error("请提供搜索关键词");
+                return Result.error(400, "请提供搜索关键词");
+            }
+            if (request.getPageNum() != null && request.getPageNum() < 1) {
+                return Result.error(400, "pageNum 必须大于等于 1");
+            }
+            if (request.getPageSize() != null
+                    && (request.getPageSize() < 1 || request.getPageSize() > 10)) {
+                return Result.error(400, "pageSize 必须在 1 到 10 之间");
+            }
+            if (request.getPageNum() != null
+                    && request.getPageNum() > 1
+                    && (request.getQueryId() == null || request.getQueryId().isBlank())) {
+                return Result.error(400, "换一批时必须携带首次搜索返回的 queryId");
             }
 
             // 执行搜索（userId 可以为 null，表示未登录搜索）
@@ -55,6 +67,9 @@ public class AIShopSearchController {
                     result.list() != null ? result.list().size() : 0);
             return Result.success(result);
 
+        } catch (IllegalArgumentException e) {
+            log.warn("AI智能搜索请求参数不合法: {}", e.getMessage());
+            return Result.error(400, e.getMessage());
         } catch (Exception e) {
             log.error("AI智能搜索失败: {}", e.getMessage(), e);
             return Result.error("AI服务调用超时，请稍后再试");

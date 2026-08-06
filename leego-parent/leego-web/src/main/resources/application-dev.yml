@@ -22,7 +22,7 @@ logging:
 
 leego:
   rag:
-    vector-threshold: 0.0
+    vector-threshold: 0.68
     search-cache:
       enabled: true
       ttl-seconds: 300

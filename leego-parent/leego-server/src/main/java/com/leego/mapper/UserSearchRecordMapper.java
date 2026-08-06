@@ -11,6 +11,9 @@ public interface UserSearchRecordMapper {
     
     int insert(UserSearchRecord record);
 
+    UserSearchRecord selectByQueryIdAndUserId(@Param("queryId") String queryId,
+                                               @Param("userId") Long userId);
+
     List<UserSearchRecord> selectPageByUserId(@Param("userId") Long userId,
                                                @Param("offset") Integer offset,
                                                @Param("pageSize") Integer pageSize);

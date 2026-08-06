@@ -16,6 +16,33 @@ public record AISearchResult(
         /**
          * 商品推荐列表
          */
-        List<ProductInfo> list
+        List<ProductInfo> list,
+
+        /**
+         * 当前结果页码，从 1 开始
+         */
+        int pageNum,
+
+        /**
+         * 当前批次大小
+         */
+        int pageSize,
+
+        /**
+         * 当前查询可用的商品总数
+         */
+        int total,
+
+        /**
+         * 是否还有下一批商品
+         */
+        boolean hasMore
 ) {
+    /**
+     * 保留旧构造方式，确保非分页调用方仍可编译。
+     */
+    public AISearchResult(String queryId, List<ProductInfo> list) {
+        this(queryId, list, 1, list == null ? 0 : list.size(),
+                list == null ? 0 : list.size(), false);
+    }
 }

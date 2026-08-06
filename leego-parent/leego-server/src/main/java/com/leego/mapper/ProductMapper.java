@@ -69,9 +69,9 @@ public interface ProductMapper {
                '商品名称: ', COALESCE(p.name, ''), CHAR(10),
                '品牌: ', COALESCE(p.brand, ''), CHAR(10),
                '分类: ', COALESCE(p.category, ''), CHAR(10),
-               '商品描述: ', COALESCE(p.description, ''), CHAR(10),
-               '规格参数: ', COALESCE(p.specification, '')
+               '商品描述: ', COALESCE(p.description, '')
            )) != s.content_hash
+        ORDER BY p.id
         """)
     List<Product> selectNeedReindex(
         @Param("indexVersion") String indexVersion,
@@ -104,6 +104,27 @@ public interface ProductMapper {
         LIMIT #{limit}
         """)
     List<ProductKeywordHit> fullTextSearch(
+        @Param("keyword") String keyword,
+        @Param("limit") int limit
+    );
+
+    /** 单字查询的关键词兜底，避免 ngram-token-size=2 无法产生 token。 */
+    @Select("""
+        SELECT id AS productId,
+               CASE
+                   WHEN name LIKE CONCAT('%', #{keyword}, '%') THEN 3.0
+                   WHEN brand LIKE CONCAT('%', #{keyword}, '%') THEN 2.0
+                   WHEN category LIKE CONCAT('%', #{keyword}, '%') THEN 1.0
+                   ELSE 0.0
+               END AS relevance
+        FROM product
+        WHERE name LIKE CONCAT('%', #{keyword}, '%')
+           OR brand LIKE CONCAT('%', #{keyword}, '%')
+           OR category LIKE CONCAT('%', #{keyword}, '%')
+        ORDER BY relevance DESC, search_count DESC, id ASC
+        LIMIT #{limit}
+        """)
+    List<ProductKeywordHit> shortKeywordSearch(
         @Param("keyword") String keyword,
         @Param("limit") int limit
     );
@@ -164,8 +185,9 @@ public interface ProductMapper {
      */
     @Update({
         "<script>",
-        "<foreach collection='ids' item='id' separator=';'>",
-        "UPDATE product SET search_count = search_count + 1 WHERE id = #{id}",
+        "UPDATE product SET search_count = search_count + 1 WHERE id IN",
+        "<foreach collection='ids' item='id' open='(' separator=',' close=')'>",
+        "#{id}",
         "</foreach>",
         "</script>"
     })

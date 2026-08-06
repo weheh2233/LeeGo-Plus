@@ -10,6 +10,11 @@ import lombok.Data;
 public class AISearchRequest {
 
     /**
+     * 搜索会话ID。首次搜索为空；换一批时沿用首次响应返回的 queryId。
+     */
+    private String queryId;
+
+    /**
      * 用户搜索关键词
      */
     private String keyword;
@@ -18,4 +23,15 @@ public class AISearchRequest {
      * 用户预算
      */
     private Double budget;
+
+    /**
+     * 结果页码，从 1 开始。
+     * 换一批时需要携带同一 queryId，并递增 pageNum。
+     */
+    private Integer pageNum = 1;
+
+    /**
+     * 每批返回的商品数量，默认 3。
+     */
+    private Integer pageSize = 3;
 }

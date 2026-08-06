@@ -43,8 +43,9 @@ public class InitVectorDatabaseConfig {
     @PostConstruct
     public void init() {
         List<Product> needReindex = productMapper.selectNeedReindex(indexVersion, embeddingModel);
+        int totalProductCount = productMapper.count();
         if (needReindex.isEmpty()) {
-            log.info("所有商品向量索引已是最新，跳过初始化");
+            log.info("所有商品向量索引已是最新，总商品数: {}", totalProductCount);
             return;
         }
 
@@ -71,7 +72,7 @@ public class InitVectorDatabaseConfig {
             }
         }
 
-        log.info("向量索引初始化完成，商品数量: {}", needReindex.size());
+        log.info("向量索引初始化完成，重建商品数: {}, 总商品数: {}", needReindex.size(), totalProductCount);
     }
 
     private Document buildDocument(Product product) {
@@ -127,12 +128,12 @@ public class InitVectorDatabaseConfig {
     }
 
     private String buildSemanticText(Product product) {
+        // 规格参数通常包含大量型号和数字，容易干扰商品语义；描述保留用于补充用途和场景信息。
         return String.join("\n",
                 "商品名称: " + nullToEmpty(product.getName()),
                 "品牌: " + nullToEmpty(product.getBrand()),
                 "分类: " + nullToEmpty(product.getCategory()),
-                "商品描述: " + nullToEmpty(product.getDescription()),
-                "规格参数: " + nullToEmpty(product.getSpecification())
+                "商品描述: " + nullToEmpty(product.getDescription())
         );
     }
 
