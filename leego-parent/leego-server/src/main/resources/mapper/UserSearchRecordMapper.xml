@@ -22,6 +22,15 @@
                 #{resultProductIds}, #{indexVersion}, #{rankerVersion}, NOW())
     </insert>
 
+    <select id="selectByQueryIdAndUserId" resultMap="BaseResultMap">
+        SELECT id, user_id, query_id, keyword, budget, result_count, result_product_ids,
+               index_version, ranker_version, created_at
+        FROM user_search_record
+        WHERE query_id = #{queryId} AND user_id = #{userId}
+        ORDER BY created_at DESC
+        LIMIT 1
+    </select>
+
     <select id="selectPageByUserId" resultMap="BaseResultMap">
         SELECT id, user_id, query_id, keyword, budget, result_count, result_product_ids,
                index_version, ranker_version, created_at

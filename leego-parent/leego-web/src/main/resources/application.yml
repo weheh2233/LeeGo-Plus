@@ -88,7 +88,7 @@ leego:
     token-name: ${JWT_TOKEN_NAME:Authorization}
   rag:
     index-version: product-index-v1
-    vector-threshold: ${LEGO_VECTOR_THRESHOLD:0.0}
+    vector-threshold: ${LEGO_VECTOR_THRESHOLD:0.68}
     search-cache:
       enabled: true
       ttl-seconds: 300
