@@ -26,22 +26,26 @@ LeeGo 面向“想买什么、是否值得买、有哪些信息缺口”的消�
 当前代码的真实链路大致是：
 
 ```text
-搜索词 + 预算 + 性别
-    -> text-embedding-v4
-    -> Redis Vector Store 向量召回
-    -> qwen3-max 重新生成商品 JSON/标签
-    -> 返回搜索结果
+搜索词 + 预算
+    -> 查询规范化
+    -> MySQL FULLTEXT 关键词召回（topK=20）
+    -> DashScope Embedding + Redis Vector Store 向量召回（topK=20，阈值默认 0.68）
+    -> RRF 融合去重
+    -> 词法相关性过滤或无词法命中时的相对 RRF 阈值过滤
+    -> 预算/信息完整度/搜索热度业务重排
+    -> MySQL 回查商品与平台报价快照
+    -> 分页返回搜索结果
     -> 点击分析后再次调用生成模型
 ```
 
-它使用的是 Embedding 模型的 Bi-Encoder/Dual-Encoder 召回，不是 Cross-Encoder，也没有已经接入的专用 Reranker。当前 RAG 主要问题是：
+它使用的是 Embedding 模型的 Bi-Encoder/Dual-Encoder 召回，不是 Cross-Encoder；当前也没有单独的模型 Reranker，排序由程序化业务重排完成。搜索阶段不调用生成式模型，向量召回失败时会隔离并保留关键词路结果。当前 RAG 主要问题是：
 
-- `goods.json` 整体被 Token 切块，尚未做到一商品一 Document。
-- 商品事实、向量文档和 `productId` 没有完全贯通，收藏/分析闭环不稳定。
-- 搜索结果阶段的生成模型调用可以移除，是主要延迟和格式不稳定来源之一。
+- 商品和平台报价仍是离线演示快照，不是实时电商数据。
+- 关键词召回依赖 MySQL FULLTEXT/n-gram，单字查询使用 `LIKE` 兜底，仍需继续扩充评测集。
+- 向量召回失败时会降级，但向量模型或 Redis 的异常仍会降低语义召回覆盖率。
 - 目前商品详情、图片、法规知识和可引用证据不足，模型不能可靠推断耐用性、市场占有率或法律责任。
 
-目标链路是“关键词召回 + 向量召回 + RRF 融合 + 可解释业务重排”，搜索阶段不调用生成式模型；点击分析后由程序计算分数，再让模型基于商品事实、规则和证据生成解释。
+搜索链路是“关键词召回 + 向量召回 + RRF 融合 + 可解释业务重排”，搜索阶段不调用生成式模型；点击分析后由程序计算分数，再让模型基于商品事实、规则和证据生成解释。
 
 ## 架构概览
 
@@ -53,7 +57,7 @@ flowchart LR
     API --> Redis[(Redis\n缓存/向量索引/聊天记忆)]
     API --> Emb[DashScope\ntext-embedding-v4]
     API --> LLM[DashScope\n生成模型]
-    DB --> Sync[目标：商品事实到向量索引的幂等同步]
+    DB --> Sync[商品事实到向量索引的幂等同步]
     Sync --> Redis
 ```
 
@@ -78,16 +82,16 @@ docker compose config --quiet
 docker compose up --build
 ```
 
-默认入口：
+默认入口（本地开发 profile）：
 
 - 前端：`http://localhost:3000`
-- 后端：`http://localhost:8080`
-- MySQL：`localhost:3307`
-- Redis：`localhost:6379`
+- 后端：`http://localhost:8081`
+- MySQL：`localhost:3308`
+- Redis：`localhost:6380`
 
 启动前请通过环境变量或本地未提交配置提供数据库、Redis 和 DashScope 凭据。不要继续使用仓库中已经暴露过的密钥；公开仓库前必须轮换它们并清理 Git 历史。
 
-截至 2026-07-30，本次审计只确认了 Compose 配置可解析；当前环境没有 Java/Maven，前端 `node_modules` 也不存在，因此没有把后端编译、完整 Docker 构建或端到端流程写成已通过。
+截至 2026-08-06，后端 `leego-server` 已通过 Maven 编译，搜索接口已用本地 JWT 账号完成真实请求验证；完整 Docker 重建和前端自动化验收仍需单独执行。
 
 ## 明确的边界
 
@@ -105,8 +109,8 @@ docker compose up --build
 
 | 阶段 | 重点 | 状态 |
 | --- | --- | --- |
-| P0 | 密钥与鉴权、健康检查、商品真实 ID、Docker 主流程 | 待完成 |
-| P1 | MySQL 事实源、一商品一向量文档、混合召回、RRF、业务重排 | 待完成 |
+| P0 | 密钥与鉴权、健康检查、商品真实 ID、Docker 主流程 | 已完成 |
+| P1 | MySQL 事实源、一商品一向量文档、混合召回、RRF、业务重排 | 已完成（持续优化） |
 | P2 | 程序化理购值、证据 RAG、Schema 校验、SSE、模型降级 | 待完成 |
 | P3 | 单元/契约/Testcontainers/前端/Playwright 测试、指标和 CI | 待完成 |
 | P4 | 图片搜商品；图片/视频宣传风险分析单独立项 | 未实现路线 |

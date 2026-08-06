@@ -1,6 +1,6 @@
 # LeeGo 改造进度追踪
 
-> 更新时间：2026-08-04
+> 更新时间：2026-08-06
 > 用途：跨对话的任务状态追踪，每次对话开始前先读这个文档
 
 ---
@@ -53,7 +53,8 @@
   - 关键词召回（MySQL FULLTEXT topK=20）
   - 向量召回（Embedding + Redis topK=20）
   - RRF 融合（Reciprocal Rank Fusion）
-  - 业务重排（名称/品牌/分类/预算/报价完整度）
+  - 词法相关性过滤；无词法命中时按相对 RRF 分数过滤并按 pageSize 保底
+  - 业务重排（RRF 相关性/预算/报价完整度/搜索热度）
   - 业务重排阶段从 MySQL 查询平台最低价，使用预算适配参与排序
   - 业务重排阶段查询可用平台报价数量，作为报价完整度因素
   - MySQL 回查（hydrateProducts）
@@ -61,6 +62,8 @@
   - 搜索历史保存
 - [x] 搜索阶段生成模型调用保持为 0
 - [x] Redis 搜索候选缓存已实现（缓存 RRF 候选 ID 和分数；预算仍在业务重排阶段生效）
+- [x] 候选缓存命中时跳过关键词/向量召回和 RRF，并记录 `RRF skipped` 日志
+- [x] 向量召回候选详情、RRF 两路数量/交集数量和微秒耗时已加入日志
 - [ ] 平台名称仍使用硬编码映射，待接入 `PlatformMapper`
 - [ ] 平台最低价和报价数量当前按候选商品逐个查询，待优化为批量聚合查询
 - [x] 真实 Redis Vector Store 与搜索接口端到端验收通过
@@ -88,7 +91,7 @@
 - [x] `SaaLLMConfig` 的 Redis Vector Store 索引名、前缀和 schema 开关改为读取配置
 - [x] 首页聊天切换为 DeepSeek 官方 API；`SaaLLMConfig` 移除 Qwen 聊天 Bean，仅保留 DashScope Embedding 与 Redis Vector Store
 - [x] 新增无记忆 A6API `gpt5.5` 分析客户端，深度分析业务逻辑与提示词暂不改动
-- [x] Java 主代码编译通过（2026-08-02：`mvn -pl leego-server -am compile`）
+- [x] Java 主代码编译通过（2026-08-06：`mvn -pl leego-server -am compile`）
 - [x] 修复 OpenAI Starter 自动注册 EmbeddingModel 导致的启动二义性：Redis Vector Store 显式使用 DashScope Embedding
 - [x] DashScope Embedding 单次请求限制为 10 条，索引初始化按批写入并按批更新成功/失败状态
 - [x] 搜索服务显式使用 DashScope Embedding，避免 OpenAI Starter 自动 Bean 引发启动失败
@@ -97,7 +100,9 @@
 - [x] Redis Vector Store 写入、重启幂等和商品变更重建验证（75 商品/75 文档；重启跳过；单商品变更仅重建 1 条）
 - [x] 修复演示数据二次编码乱码：MySQL 商品/平台/店铺字段恢复 UTF-8，Redis 文档重建后中文内容与 metadata 验证正常
 - [x] Redis Vector Store schema 补齐 `productId`（NUMERIC）、`brand/category/indexVersion`（TAG），并兼容旧索引幂等迁移
-- [x] 向量召回阈值改为配置项 `leego.rag.vector-threshold`，默认 0.0，由 topK、RRF 和业务重排控制最终结果
+- [x] 向量召回阈值改为配置项 `leego.rag.vector-threshold`，默认 0.68
+- [x] 单字中文关键词增加 `LIKE` 兜底，避免 MySQL ngram token size=2 导致“书”等查询无关键词结果
+- [x] 无词法命中时增加相对 RRF 阈值过滤，默认 `leego.rag.rerank.no-lexical-relative-threshold=0.90`
 - [x] 搜索接口验收通过：关键词召回、向量召回、RRF、MySQL 价格回查、Redis 不可用降级及恢复
 - [x] 关键词召回扩展：MySQL FULLTEXT 从 `name/brand` 扩展到 `name/brand/category`，并增加仅作用于关键词路的中英文/业务同义词扩展
 
@@ -109,8 +114,8 @@
 
 ## 三、当前 Docker 环境状态
 
-### 本次会话验证环境（2026-08-02）
-- 后端：`http://localhost:8082`，本地 JAR 进程 PID 10724
+### 本次会话验证环境（2026-08-06）
+- 后端：`http://localhost:8081`
 - MySQL：`localhost:3308`
 - Redis：`localhost:6380`，容器 healthy，`PING=PONG`
 
@@ -155,9 +160,9 @@
 | 检查项 | 状态 | 备注 |
 |---|---|---|
 | 编译通过 | ✓ | IDEA 中无错误 |
-| Docker 容器全部健康 | ✓ | 4 个 healthy |
+| Docker 容器全部健康 | ✓ | MySQL、Redis、后端健康检查已配置 |
 | 表结构已更新 | ✓ | 9 张表，9 列用户搜索记录表 |
-| AISearchServiceImpl 完整 | ✓ | 540 行，双路召回/RRF/重排/回查 |
+| AISearchServiceImpl 完整 | ✓ | 双路召回/RRF/候选过滤/业务重排/回查 |
 | 搜索阶段生成模型调用 = 0 | ✓ | 已删除 qwen 调用 |
 | 搜索历史能写入 | ✓ | MySQL 有 9 列表，Mapper SQL 完整 |
 | **向量索引就绪** | ✓ | 75 条状态成功、75 Redis 文档、无索引失败；已验证重启幂等与单商品增量重建 |
@@ -177,7 +182,7 @@ docker compose ps
 curl http://localhost:8081/  # 应返回 404（无根处理器），不是 500
 
 # 确认 MySQL 数据库
-docker compose exec -T mysql mysql -u root -p1234 leego -e "SELECT COUNT(*) FROM product;"  # 应返回 0
+docker compose exec -T mysql mysql -u root -p1234 leego -e "SELECT COUNT(*) FROM product;"  # 当前演示数据应返回 75
 
 # 确认 Redis
 docker compose exec -T redis redis-cli ping  # 应返回 PONG
@@ -216,7 +221,7 @@ docker compose exec -T redis redis-cli ping  # 应返回 PONG
 - [x] 注释清晰（关键逻辑有注释，无冗余注释）
 ---
 
-## 十、搜索缓存设计决策（文档已更新，代码暂未实现）
+## 十、搜索缓存设计决策（已与代码对齐）
 
 - [x] 明确商品搜索暂不实现历史问题语义缓存
 - [x] 明确商品搜索只保留精确文本结果缓存规划
@@ -225,10 +230,9 @@ docker compose exec -T redis redis-cli ping  # 应返回 PONG
 - [x] 明确语义缓存只针对深度分析，Redis 保存分析请求向量与 analysisId
 - [x] 明确 product_ai_analysis 作为最终分析结果持久化层
 
-### 当前缓存实现计划
+### 当前缓存实现
 
-1. 先实现商品搜索精确文本缓存，验证序列化、TTL、queryId 和搜索历史行为。
-2. 深度分析接入并持久化 `product_ai_analysis` 后，再实现分析请求语义缓存，验证相似度阈值、上下文和模型版本过滤。
-3. 根据分析重复请求命中率和商品/分析内容版本变化，决定缓存 TTL 和主动失效策略。
-
-以上属于设计和计划更新，不代表缓存代码已经完成；在代码实现和接口验收前，不将缓存命中率或语义缓存能力写成当前已实现能力。
+1. 商品搜索使用规范化 query、indexVersion、retrievalVersion 和 query hash 组成候选缓存 Key。
+2. 候选缓存保存 RRF 后的 productId 和分数，TTL 默认 300 秒；预算仍在缓存命中后进入业务重排。
+3. Redis 读取、写入或序列化异常按缓存未命中处理，不阻断本次搜索。
+4. 当前不实现历史问题语义缓存；深度分析语义缓存仍属于后续设计。
