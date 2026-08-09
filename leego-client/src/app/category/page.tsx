@@ -561,7 +561,7 @@ function CategoryContent() {
                   </div>
 
                   <CardContent className="p-4 [&>div]:overflow-visible">
-                    <Link href={`/analyze?productData=${encodeURIComponent(JSON.stringify(product))}`}>
+                    <Link href={`/search?keyword=${encodeURIComponent(product.title)}`}>
                       <h3 className="font-medium text-slate-900 line-clamp-2 mb-2 hover:text-[#1677ff] transition-colors cursor-pointer">
                         {product.title}
                       </h3>
@@ -640,7 +640,7 @@ function CategoryContent() {
                           ¥{formatPrice(minPrice)}
                         </p>
                       </div>
-                      <Link href={`/analyze?productData=${encodeURIComponent(JSON.stringify(product))}`}>
+                      <Link href={`/search?keyword=${encodeURIComponent(product.title)}`}>
                         <Button size="sm" variant="outline" className="border-purple-500 text-purple-600 hover:bg-purple-50">
                           <Sparkles className="w-4 h-4 mr-1" />
                           AI分析

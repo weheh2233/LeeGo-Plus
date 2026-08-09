@@ -164,27 +164,11 @@ export class ProductService {
    * @param data 分析请求数据
    * @returns 分析响应
    */
-  static async analyzeProductSync(data: { budget?: number; gender?: string; list: any[] }): Promise<ApiResponse<any[]>> {
-    // 从本地存储获取用户信息以获取userId
-    let userId = '';
-    if (typeof window !== 'undefined') {
-      const userInfoStr = localStorage.getItem('ligou_user_info');
-      if (userInfoStr) {
-        try {
-          const userInfo = JSON.parse(userInfoStr);
-          userId = userInfo.userId?.toString() || '';
-        } catch (e) {
-          console.error('解析用户信息失败:', e);
-        }
-      }
-    }
-    
-    const requestData = {
-      userId: userId,
-      ...data
-    };
-    
-    return apiClient.post('/product/analyze/sync', toRecord(requestData), true);
+  static async analyzeProductSync(data: {
+    productId: number;
+    queryId: string;
+  }): Promise<ApiResponse<any>> {
+    return apiClient.post('/product/analyze/sync', toRecord(data), true);
   }
 }
 

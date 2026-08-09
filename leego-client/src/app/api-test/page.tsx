@@ -150,15 +150,8 @@ export default function ApiTestPage() {
     ),
     analyzeProduct: () => runTest(
       () => analyzeProduct({ 
-        userId: user?.userId.toString() || "1",
-        list: [{
-          name: testInputs.keyword,
-          platforms: [{
-            platform: "测试平台",
-            shopName: "测试店铺",
-            price: 99.99
-          }]
-        }]
+        productId: 10001,
+        queryId: "q_test"
       }), 
       "AI分析"
     ),
