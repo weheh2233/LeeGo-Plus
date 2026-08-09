@@ -18,11 +18,11 @@ public interface ProductAnalysisService {
      *
      * @param productId 商品ID（必需）
      * @param userId 用户ID（从JWT获取，必需）
-     * @param queryId 关联的搜索ID（可选）
-     * @param budget 用户预算（可选）
+     * @param queryId 关联的搜索ID（必需）
+     * @param budget 从搜索记录读取的用户预算
      * @return 商品分析结果
      */
-    ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId, Double budget);
+    ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId);
 
     /**
      * 批量分析商品
@@ -30,8 +30,7 @@ public interface ProductAnalysisService {
      * @param productIds 商品ID列表
      * @param userId 用户ID
      * @param queryId 关联的搜索ID
-     * @param budget 用户预算
      * @return 商品分析结果列表
      */
-    List<ProductAnalyzeVO> analyzeBatchProducts(List<Long> productIds, Long userId, String queryId, Double budget);
+    List<ProductAnalyzeVO> analyzeBatchProducts(List<Long> productIds, Long userId, String queryId);
 }
