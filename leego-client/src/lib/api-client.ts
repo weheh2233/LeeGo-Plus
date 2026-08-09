@@ -227,6 +227,7 @@ class ApiClient {
         code: 200,
         message: 'success',
         data: {
+          queryId: `q_mock_${Date.now()}`,
           list: mockProducts
         } as T,
         timestamp: Date.now()
@@ -235,26 +236,20 @@ class ApiClient {
 
     // AI深度分析
     if (endpoint === '/product/analyze/sync' && method === 'POST') {
-      const analyzeBody = body as { list: any[] };
-      const products = analyzeBody.list;
-      
-      const mockAnalysisResults = products.map((product: any) => {
-        return {
-          productName: product.name,
-          ligou_value: Math.floor(Math.random() * 100),
-          ligou_level: this.getRandomRecommendationLevel(),
-          analysis: this.generateMockAnalysis(product.name),
-          legal_warning: null,
-          cultural_heritage: Math.random() > 0.5 ? '该商品具有深厚的文化底蕴...' : null,
-          zero_cost_alternative: Math.random() > 0.5 ? '0成本替代方案：自己动手制作...' : null
-        };
-      });
-      
+      const analyzeBody = body as { productId?: number };
       return {
         code: 200,
         message: 'success',
         data: {
-          list: mockAnalysisResults
+          productId: analyzeBody.productId || 0,
+          productName: `模拟商品 #${analyzeBody.productId || 0}`,
+          brand: "模拟品牌",
+          category: "演示商品",
+          minPrice: 0,
+          platforms: [],
+          ligouValue: 76,
+          ligouLevel: this.getRandomRecommendationLevel(),
+          summary: "这是开发环境模拟分析结果，真实分析将在后端评分和证据链路完成后返回。"
         } as T,
         timestamp: Date.now()
       };
@@ -388,6 +383,7 @@ class ApiClient {
   private getMockProducts(keyword: string) {
     const mockProducts = [
       {
+        productId: 10001,
         name: "安踏_KT9 篮球鞋",
         img: "",
         tag: "略超预算",
@@ -415,6 +411,7 @@ class ApiClient {
         ]
       },
       {
+        productId: 10002,
         name: "李宁_韦德之道10 篮球鞋",
         img: "",
         tag: "略超预算",
@@ -442,6 +439,7 @@ class ApiClient {
         ]
       },
       {
+        productId: 10003,
         name: "李宁_驭帅14 䨻 篮球鞋",
         img: "",
         tag: "略超预算",
@@ -469,6 +467,7 @@ class ApiClient {
         ]
       },
       {
+        productId: 10004,
         name: "特步_騛速 2.0 跑步鞋",
         img: "",
         tag: "符合预算",
@@ -491,6 +490,7 @@ class ApiClient {
         ]
       },
       {
+        productId: 10005,
         name: "鸿星尔克_奇弹2.0 跑步鞋",
         img: "",
         tag: "性价比之选",
