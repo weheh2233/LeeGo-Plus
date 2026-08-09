@@ -36,7 +36,7 @@ public class OpenAiCompatibleChatConfig {
     @Value("${leego.ai.analysis.base-url}")
     private String analysisBaseUrl;
 
-    @Value("${leego.ai.analysis.api-key:}")
+    @Value("${leego.ai.home-chat.api-key:}")
     private String analysisApiKey;
 
     @Value("${leego.ai.analysis.model}")
@@ -81,9 +81,14 @@ public class OpenAiCompatibleChatConfig {
             double temperature,
             ObservationRegistry observationRegistry
     ) {
+        String normalizedApiKey = apiKey == null ? "" : apiKey.trim();
+        if (!normalizedApiKey.startsWith("sk-")) {
+            throw new IllegalStateException("DeepSeek API Key 未配置或格式错误，应为 sk- 开头且不要包含 Bearer 前缀");
+        }
+
         OpenAiApi api = OpenAiApi.builder()
                 .baseUrl(baseUrl)
-                .apiKey(apiKey)
+                .apiKey(normalizedApiKey)
                 .build();
 
         OpenAiChatOptions options = OpenAiChatOptions.builder()

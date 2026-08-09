@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+
 /**
  * AI智能导购搜索控制器
  */
@@ -79,7 +80,7 @@ public class AIShopSearchController {
     /**
      * AI深度决策分析（同步接口）
      *
-     * @param request 分析请求（只包含 productId, queryId, budget）
+     * @param request 分析请求（只包含 productId, queryId）
      * @param httpRequest HTTP请求（用于获取 JWT 中的 userId）
      * @return 商品分析结果
      */
@@ -89,24 +90,33 @@ public class AIShopSearchController {
             HttpServletRequest httpRequest) {
         try {
             Long userId = (Long) httpRequest.getAttribute("userId");
-            log.info("收到商品分析请求: userId={}, productId={}, budget={}",
-                    userId, request.getProductId(), request.getBudget());
+            log.info("收到商品分析请求: userId={}, productId={}, queryId={}",
+                    userId, request.getProductId(), request.getQueryId());
 
-            if (request.getProductId() == null) {
-                return Result.error("商品ID不能为空");
+            if (userId == null) {
+                return Result.error(401, "请先登录");
             }
-
+            if (request.getProductId() == null
+                    || request.getQueryId() == null
+                    || request.getQueryId().isBlank()) {
+                return Result.error(400, "商品ID和搜索上下文不能为空");
+            }
             ProductAnalyzeVO result = productAnalysisService.analyzeProduct(
                     request.getProductId(),
                     userId,
-                    request.getQueryId(),
-                    request.getBudget()
+                    request.getQueryId()
             );
 
             log.info("商品分析成功: userId={}, productId={}, ligouValue={}",
                     userId, request.getProductId(), result.getLigouValue());
             return Result.success(result);
 
+        } catch (SecurityException e) {
+            log.warn("商品分析无权访问: {}", e.getMessage());
+            return Result.error(403, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            log.warn("商品分析参数不合法: {}", e.getMessage());
+            return Result.error(400, e.getMessage());
         } catch (Exception e) {
             log.error("商品分析失败: {}", e.getMessage(), e);
             return Result.error("商品分析服务调用失败，请稍后再试");

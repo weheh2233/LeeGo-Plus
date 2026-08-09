@@ -41,6 +41,7 @@ spring:
       - optional:file:./.env[.properties]
       - optional:file:../.env[.properties]
       - optional:file:../../.env[.properties]
+      - optional:classpath:/application-local.yml
   application:
     name: leego
   datasource:
@@ -100,6 +101,19 @@ leego:
       model: deepseek-v4-flash
     analysis:
       # OpenAiApi 会自动拼接 /v1/chat/completions，因此不要在这里附加 /v1。
-      base-url: https://api.a6api.com
-      api-key: ${A6API_KEY:}
-      model: gpt-5.5
+      base-url: https://api.deepseek.com
+      api-key: ${DEEPSEEK_API_KEY:}
+      model: deepseek-v4-flash
+  analysis:
+    prompt-version: product-analysis-agent-v2
+    scoring-version: ligou-umw-v1
+    evidence-index-version: analysis-evidence-v3-mock
+    cache:
+      enabled: true
+      index-name: analysis-cache-index-v1
+      prefix: "analysis-cache:"
+      similarity-threshold: 0.88
+      ttl-seconds: 604800
+    evidence:
+      index-name: analysis-evidence-index-v1
+      prefix: "analysis-evidence:"

@@ -1,0 +1,104 @@
+package com.leego.analysis;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
+
+import java.math.BigDecimal;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 单次分析专属工具实例。实例不作为 Spring 单例，避免不同请求共享商品上下文。
+ */
+@Slf4j
+public class AnalysisAgentTools {
+
+    private final AnalysisContext context;
+    private final EvidenceSearchService evidenceSearchService;
+    private final LigouValueCalculator calculator;
+    private final Set<String> returnedEvidenceIds = new HashSet<>();
+    private final Map<String, EvidenceItem> returnedEvidence = new LinkedHashMap<>();
+    private int evidenceSearchCount;
+    private LigouCalculationResult calculationResult;
+    private LigouScoreInput calculationInput;
+
+    public AnalysisAgentTools(
+            AnalysisContext context,
+            EvidenceSearchService evidenceSearchService,
+            LigouValueCalculator calculator
+    ) {
+        this.context = context;
+        this.evidenceSearchService = evidenceSearchService;
+        this.calculator = calculator;
+    }
+
+    @Tool(description = "按当前商品或全局法规资料检索候选证据。只在现有商品信息不足以支持具体结论时调用；最多调用两次，可在第二次改写 query。")
+    public List<EvidenceItem> searchEvidence(
+            @ToolParam(description = "需要核验的具体事实或风险问题") String query,
+            @ToolParam(description = "检索范围：PRODUCT、LAW 或 BOTH") String scope,
+            @ToolParam(description = "返回数量，最大 5") int topK
+    ) {
+        if (evidenceSearchCount >= 2) {
+            throw new IllegalStateException("searchEvidence 最多只能调用两次");
+        }
+        evidenceSearchCount++;
+        long startNanos = System.nanoTime();
+        List<EvidenceItem> results = evidenceSearchService.search(context, query, scope, topK);
+        results.forEach(item -> {
+            returnedEvidenceIds.add(item.evidenceId());
+            returnedEvidence.put(item.evidenceId(), item);
+        });
+        log.info("商品分析工具完成: tool=searchEvidence, productId={}, call={}, scope={}, resultCount={}, elapsedMs={}",
+                context.productId(), evidenceSearchCount, scope, results.size(), elapsedMillis(startNanos));
+        return results;
+    }
+
+    @Tool(description = "按服务端提供的最低价和预算计算理购值。必须在完成 U、M 及可选 W 分项评分后调用一次；价格、预算、权重和等级由服务端控制。")
+    public LigouCalculationResult calculateLigouValue(
+            @ToolParam(description = "模型根据商品资料给出的 U、M、可选 W 分项分数") LigouScoreInput scores
+    ) {
+        if (calculationResult != null) {
+            throw new IllegalStateException("calculateLigouValue 只能调用一次");
+        }
+        long startNanos = System.nanoTime();
+        calculationInput = scores;
+        calculationResult = calculator.calculate(scores, context.minPrice(), context.budget());
+        log.info("商品分析工具完成: tool=calculateLigouValue, productId={}, scoreMode={}, elapsedMs={}",
+                context.productId(), calculationResult.scoreMode(), elapsedMillis(startNanos));
+        return calculationResult;
+    }
+
+    public LigouCalculationResult calculationResult() {
+        return calculationResult;
+    }
+
+    public LigouScoreInput calculationInput() {
+        return calculationInput;
+    }
+
+    public int evidenceSearchCount() {
+        return evidenceSearchCount;
+    }
+
+    public Set<String> returnedEvidenceIds() {
+        return Set.copyOf(returnedEvidenceIds);
+    }
+
+    public List<EvidenceItem> usedEvidence(List<String> usedEvidenceIds) {
+        if (usedEvidenceIds == null) {
+            return List.of();
+        }
+        return usedEvidenceIds.stream()
+                .map(returnedEvidence::get)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    private long elapsedMillis(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
+    }
+}
