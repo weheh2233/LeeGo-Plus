@@ -58,9 +58,15 @@ public class ProductAnalysisAgentService {
         if (result == null || result.scores() == null) {
             throw new IllegalStateException("模型未返回可计算的 U/M 分项评分");
         }
-        if (tools.calculationResult() == null) {
-            log.warn("模型未调用理购值工具，后端执行同一受控函数作为兜底: productId={}", context.productId());
-            tools.calculateLigouValue(result.scores());
+        LigouCalculationResult calculation = tools.calculationResult();
+        if (calculation == null) {
+            if (context.budget() == null) {
+                log.info("商品分析进入无预算模式，后端不调用理购值工具: productId={}", context.productId());
+                calculation = calculator.calculate(result.scores(), context.minPrice(), null);
+            } else {
+                log.warn("模型未调用理购值工具，后端执行同一受控函数作为兜底: productId={}", context.productId());
+                calculation = tools.calculateLigouValue(result.scores());
+            }
         }
 
         log.info("商品分析 Agent 完成: productId={}, evidenceSearchCount={}, elapsedMs={}",
@@ -81,16 +87,19 @@ public class ProductAnalysisAgentService {
         );
         return new AgentRun(
                 normalized,
-                tools.calculationResult(),
-                tools.calculationInput(),
+                calculation,
+                tools.calculationInput() == null ? result.scores() : tools.calculationInput(),
                 tools.usedEvidence(usedEvidenceIds)
         );
     }
 
     private String buildUserPrompt(AnalysisContext context) {
+        String budgetText = context.budget() == null
+                ? "无预算（NO_BUDGET）"
+                : context.budget().toPlainString();
         return "本次只分析一个商品。\n"
                 + "用户搜索意图：" + context.normalizedQuery() + "\n"
-                + "用户预算（服务端事实，不可修改）：" + context.budget().toPlainString() + "\n"
+                + "用户预算（服务端事实，不可修改）：" + budgetText + "\n"
                 + "商品ID：" + context.productId() + "\n"
                 + "ProductContent：\n" + context.productContent();
     }
@@ -99,9 +108,10 @@ public class ProductAnalysisAgentService {
         return """
                 你现在执行单商品 Agent 深度分析。
                 1. 先完整阅读 ProductContent、搜索意图、预算和价格，再开始分析；后端不会预先把 RAG 证据塞给你。
+                1.1 如果预算为空，进入 NO_BUDGET 模式：不得假设预算，不得补造预算适配分，也不得调用 calculateLigouValue；只输出可解释分析、U、可选 W、风险、证据和替代方案。
                 2. 只有当具体商品事实、法规风险或其他关键结论缺少可靠资料时，才调用 searchEvidence。你必须在内部判断返回证据是否相关、能否支持结论；无关证据不得引用。必要时改写 query 后再检索一次，最多两次。
                 3. 最终 usedEvidenceIds 只能填写本次 searchEvidence 返回且你实际采用的 evidenceId。没有可用证据就填写 missingEvidence，不编造证据 ID。不要输出自检过程或思考过程。
-                4. 有在售报价时必须给出 U 和 M 的全部分项分数；无在售报价时 marketFit 为 null。只有有足够市场资料时才给 W。完成评分后必须调用 calculateLigouValue 一次，不能自行计算最终理购值、K 或等级。
+                4. 有在售报价时必须给出 U 和 M 的全部分项分数；无在售报价时 marketFit 为 null。只有有足够市场资料时才给 W。预算为空时不得调用 calculateLigouValue；预算存在时完成评分后必须调用 calculateLigouValue 一次，不能自行计算最终理购值、K 或等级。
                 5. 输出严格为结构化对象，字段为 analysis、legalWarning、culturalHeritage、zeroCostAlternative、risks、alternatives、scores、usedEvidenceIds、missingEvidence。scores 必须包含 utility、marketFit，marketPerformance 可为 null。法律警示没有可靠条文时只能描述风险，不得编造法条。
                 6. 可以使用预训练知识解释一般常识，但必须把商品表事实、证据事实、一般知识和推断区分清楚；商品具体参数、销量、品牌历史和具体法律条文没有可靠来源时要明确资料不足。
                 """;
