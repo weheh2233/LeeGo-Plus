@@ -21,6 +21,7 @@ function SearchPageContent() {
   const keyword = searchParams.get("keyword") || "";
   const budgetParam = searchParams.get("budget") || "";
   const [products, setProducts] = useState<Product[]>([]);
+  const [queryId, setQueryId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -52,6 +53,7 @@ function SearchPageContent() {
       // 检查请求是否被取消
       if (!controller.signal.aborted) {
         if (response.code === 200) {
+          setQueryId(response.data.queryId || "");
           setProducts(response.data.list || []);
         } else {
           toast.error(response.message || "搜索失败");
@@ -95,8 +97,28 @@ function SearchPageContent() {
   }, [performSearch, keyword, budgetParam]);
 
   const handleAnalyze = (product: Product) => {
-    const gender = user?.gender === 1 ? "女" : "男";
-    router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([product]))}&budget=${budgetParam}&gender=${gender}`);
+    if (!user) {
+      toast.error("请先登录");
+      router.push("/login");
+      return;
+    }
+    if (!queryId) {
+      toast.error("缺少搜索上下文，请重新搜索");
+      return;
+    }
+    const budget = Number(budgetParam);
+    if (!Number.isFinite(budget) || budget <= 0) {
+      toast.error("请先设置大于0的预算");
+      return;
+    }
+    if (!product.productId) {
+      toast.error("商品缺少有效ID，暂时无法分析");
+      return;
+    }
+
+    router.push(
+      `/analyze?productId=${product.productId}&queryId=${encodeURIComponent(queryId)}`
+    );
   };
 
   const handleAddFavorite = async (product: Product) => {

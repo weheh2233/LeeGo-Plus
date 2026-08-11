@@ -105,14 +105,7 @@ export default function FavoritesPage() {
       return;
     }
     
-    // 将收藏的商品数据转换为分析页面所需的格式，包含完整的平台价格信息
-    const productData = {
-      name: product.productName,
-      img: product.mainImage || product.productImage,
-      platforms: product.productPlatforms || [] // 使用实际的平台的格信息
-    };
-    
-    router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([productData]))}`);
+    router.push(`/search?keyword=${encodeURIComponent(product.productName)}`);
   };
 
   const goToPage = (page: number) => {

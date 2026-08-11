@@ -132,13 +132,16 @@ export interface PlatformPrice {
   platform: string; // 平台名称
   shopName: string; // 店铺名称
   price: number; // 价格
+  updatedAt?: string;
 }
 
 // 商品信息
 export interface Product {
+  productId: number;
   name: string;
   img?: string;
   tag?: string;
+  matchReasons?: string[];
   platforms: PlatformPrice[];
 }
 
@@ -152,36 +155,36 @@ export interface ProductSearchRequest {
 
 // 商品搜索响应
 export interface ProductSearchResponse {
+  queryId: string;
   list: Product[];
-}
-
-// AI分析结果
-export interface AnalysisResult {
-  productName: string;
-  ligou_value: number; // 理购值
-  ligou_level: string; // 理购等级
-  analysis: string; // 分析内容
-  legal_warning?: {
-    laws: {
-      name: string;
-      article: string;
-    }[];
-  } | null;
-  cultural_heritage?: string | null; // 文化底蕴
-  zero_cost_alternative?: string | null; // 0成本替代方案
+  pageNum?: number;
+  pageSize?: number;
+  total?: number;
+  hasMore?: boolean;
 }
 
 // AI分析请求
 export interface ProductAnalyzeRequest {
-  userId: string;
-  budget?: number;
-  gender?: string;
-  list: Product[];
+  productId: number;
+  queryId: string;
 }
 
 // AI分析响应
-// 实际返回的数据结构中，data字段直接是一个AnalysisResult数组
-export type ProductAnalyzeResponse = AnalysisResult[];
+export interface ProductAnalyzeResponse {
+  productId: number;
+  productName: string;
+  brand?: string;
+  category?: string;
+  minPrice: number;
+  platforms: {
+    platformId: string;
+    shopName: string;
+    price: number;
+  }[];
+  ligouValue: number;
+  ligouLevel: string;
+  summary: string;
+}
 
 // ============================================
 // 用户行为模块

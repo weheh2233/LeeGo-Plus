@@ -1,0 +1,163 @@
+package com.leego.analysis;
+
+import com.leego.entity.ProductAiAnalysis;
+import com.leego.mapper.ProductAiAnalysisMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+@Slf4j
+@Service
+public class AnalysisSemanticCacheService {
+
+    private static final int CACHE_TOP_K = 5;
+
+    private final VectorStore cacheVectorStore;
+    private final ProductAiAnalysisMapper analysisMapper;
+
+    @Value("${leego.analysis.cache.enabled:true}")
+    private boolean enabled;
+
+    @Value("${leego.analysis.cache.similarity-threshold:0.88}")
+    private double similarityThreshold;
+
+    @Value("${leego.analysis.cache.ttl-seconds:604800}")
+    private long ttlSeconds;
+
+    @Value("${leego.analysis.prompt-version:product-analysis-agent-v1}")
+    private String promptVersion;
+
+    @Value("${leego.analysis.scoring-version:ligou-umw-v1}")
+    private String scoringVersion;
+
+    @Value("${leego.analysis.evidence-index-version:analysis-evidence-v1}")
+    private String evidenceIndexVersion;
+
+    public AnalysisSemanticCacheService(
+            @Lazy @Qualifier("analysisCacheVectorStore") VectorStore cacheVectorStore,
+            ProductAiAnalysisMapper analysisMapper
+    ) {
+        this.cacheVectorStore = cacheVectorStore;
+        this.analysisMapper = analysisMapper;
+    }
+//查缓存
+    public Optional<CacheHit> find(AnalysisContext context) {
+        if (!enabled) {
+            return Optional.empty();
+        }//上面的配置 enabled如果是false，取反就是true那就走判断体内部，那就是说不用缓存，那就假装缓存没命中，后面自然会重新生成分析
+//Optional 是 Java 里的一个“可能有值，也可能没值”的容器，用来减少直接写 null 判断。
+
+        long startNanos = System.nanoTime();
+        long earliestEpoch = Instant.now().minusSeconds(ttlSeconds).getEpochSecond();//
+        SearchRequest request = SearchRequest.builder()
+                .query(context.semanticCacheText())
+                .topK(CACHE_TOP_K)
+                .similarityThreshold(similarityThreshold)
+                .filterExpression(buildFilter(context, earliestEpoch))//过滤
+                .build();
+
+        try {
+            for (Document document : cacheVectorStore.similaritySearch(request)) {
+                String analysisId = metadataString(document, "analysisId");
+                if (analysisId == null) {
+                    continue;
+                }
+                ProductAiAnalysis snapshot = analysisMapper.selectByAnalysisId(analysisId);
+                if (snapshot != null) {
+                    double similarity = document.getScore() == null ? 0.0 : document.getScore();
+                    log.info("商品分析缓存查询完成: productId={}, hit=true, similarity={}, elapsedMs={}",
+                            context.productId(), similarity, elapsedMillis(startNanos));
+                    return Optional.of(new CacheHit(snapshot, similarity));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("分析语义缓存查询失败，降级为未命中: productId={}", context.productId(), e);
+        }
+        log.info("商品分析缓存查询完成: productId={}, hit=false, elapsedMs={}",
+                context.productId(), elapsedMillis(startNanos));
+        return Optional.empty();
+    }
+//写缓存
+    public void index(AnalysisContext context, String analysisId) {
+        if (!enabled || analysisId == null || analysisId.isBlank()) {
+            return;
+        }
+
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("analysisId", analysisId);
+        metadata.put("productId", context.productId());
+        metadata.put("budgetBucket", context.budgetBucket());
+        metadata.put("promptVersion", promptVersion);
+        metadata.put("scoringVersion", scoringVersion);
+        metadata.put("evidenceIndexVersion", evidenceIndexVersion);
+        metadata.put("contentVersion", context.contentVersion());
+        metadata.put("priceVersion", context.priceVersion());
+        metadata.put("createdAtEpoch", Instant.now().getEpochSecond());
+
+        Document document = Document.builder()
+                .id("analysis-cache-" + analysisId)
+                .text(context.semanticCacheText())
+                .metadata(metadata)
+                .build();
+        long startNanos = System.nanoTime();
+        try {
+            cacheVectorStore.add(List.of(document));
+            log.info("商品分析缓存索引完成: analysisId={}, elapsedMs={}",
+                    analysisId, elapsedMillis(startNanos));
+        } catch (Exception e) {
+            log.warn("分析语义缓存写入失败，不影响本次结果: analysisId={}", analysisId, e);
+        }
+    }
+
+    public String promptVersion() {
+        return promptVersion;
+    }
+
+    public String scoringVersion() {
+        return scoringVersion;
+    }
+
+    private String buildFilter(AnalysisContext context, long earliestEpoch) {
+        return String.format(
+                "productId == %d && budgetBucket == '%s' && promptVersion == '%s' "
+                        + "&& scoringVersion == '%s' && evidenceIndexVersion == '%s' "
+                        + "&& contentVersion == '%s' && priceVersion == '%s' && createdAtEpoch >= %d",
+                context.productId(),
+                escape(context.budgetBucket()),
+                escape(promptVersion),
+                escape(scoringVersion),
+                escape(evidenceIndexVersion),
+                escape(context.contentVersion()),
+                escape(context.priceVersion()),
+                earliestEpoch
+        );
+    }
+
+    private String metadataString(Document document, String key) {
+        Object value = document.getMetadata().get(key);
+        return value == null ? null : value.toString();
+    }
+
+    private String escape(String value) {
+        return value.replace("'", "\\'");
+    }
+
+    private long elapsedMillis(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
+    }
+
+    public record CacheHit(ProductAiAnalysis snapshot, double similarity) {
+    }
+}
