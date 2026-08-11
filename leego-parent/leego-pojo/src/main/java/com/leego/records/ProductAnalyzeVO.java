@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 商品分析响应 VO
@@ -22,6 +23,9 @@ import java.util.List;
 @AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class ProductAnalyzeVO {
+
+    /** 当前用户本次分析的新ID；缓存命中也会生成新ID */
+    private String analysisId;
 
     /** 商品ID */
     private Long productId;
@@ -50,6 +54,27 @@ public class ProductAnalyzeVO {
     /** 分析摘要（P2 阶段由 AI 生成） */
     private String summary;
 
+    /** 本次搜索记录中的预算 */
+    private Double budget;
+
+    private Double utilityScore;
+    private Double marketFitScore;
+    private Double marketPerformanceScore;
+    private Double baseScore;
+    private Double priceCoefficient;
+    private String scoreMode;
+    private Map<String, Double> utilityDetails;
+    private Map<String, Double> marketFitDetails;
+    private Map<String, Double> marketPerformanceDetails;
+    private List<EvidenceInfo> usedEvidence;
+    private List<String> usedEvidenceIds;
+    private List<String> missingEvidence;
+    private List<String> risks;
+    private List<String> alternatives;
+    private String legalWarning;
+    private String culturalHeritage;
+    private String zeroCostAlternative;
+
     /**
      * 平台价格信息
      */
@@ -64,5 +89,16 @@ public class ProductAnalyzeVO {
         private String shopName;
         /** 价格 */
         private Double price;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class EvidenceInfo {
+        private String evidenceId;
+        private String scope;
+        private String title;
+        private String content;
     }
 }

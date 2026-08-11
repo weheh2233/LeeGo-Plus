@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.context.annotation.Primary;
 import redis.clients.jedis.JedisPooled;
 import redis.clients.jedis.search.schemafields.NumericField;
 import redis.clients.jedis.search.schemafields.SchemaField;
@@ -48,6 +50,18 @@ public class SaaLLMConfig {
     @Value("${spring.ai.vectorstore.redis.initialize-schema:true}")
     private boolean vectorInitializeSchema;
 
+    @Value("${leego.analysis.cache.index-name:analysis-cache-index-v1}")
+    private String analysisCacheIndexName;
+
+    @Value("${leego.analysis.cache.prefix:analysis-cache:}")
+    private String analysisCachePrefix;
+
+    @Value("${leego.analysis.evidence.index-name:analysis-evidence-index-v1}")
+    private String evidenceIndexName;
+
+    @Value("${leego.analysis.evidence.prefix:analysis-evidence:}")
+    private String evidencePrefix;
+
     @Bean
     public JedisPooled jedisPooled() {
         String password = redisPassword.isEmpty() ? null : redisPassword;
@@ -55,6 +69,7 @@ public class SaaLLMConfig {
     }
 
     @Bean
+    @Primary
     public VectorStore redisVectorStore(
             JedisPooled jedisPooled,
             @Qualifier("dashscopeEmbeddingModel") EmbeddingModel embeddingModel
@@ -65,6 +80,54 @@ public class SaaLLMConfig {
                 .indexName(vectorIndexName)
                 .prefix(vectorPrefix)
                 .metadataFields(VECTOR_METADATA_FIELDS)
+                .initializeSchema(vectorInitializeSchema)
+                .build();
+    }
+
+    @Bean("analysisCacheVectorStore")
+    @Lazy
+    public VectorStore analysisCacheVectorStore(
+            JedisPooled jedisPooled,
+            @Qualifier("dashscopeEmbeddingModel") EmbeddingModel embeddingModel
+    ) {
+        List<RedisVectorStore.MetadataField> metadataFields = List.of(
+                RedisVectorStore.MetadataField.tag("analysisId"),
+                RedisVectorStore.MetadataField.numeric("productId"),
+                RedisVectorStore.MetadataField.tag("budgetBucket"),
+                RedisVectorStore.MetadataField.tag("promptVersion"),
+                RedisVectorStore.MetadataField.tag("scoringVersion"),
+                RedisVectorStore.MetadataField.tag("evidenceIndexVersion"),
+                RedisVectorStore.MetadataField.tag("contentVersion"),
+                RedisVectorStore.MetadataField.tag("priceVersion"),
+                RedisVectorStore.MetadataField.numeric("createdAtEpoch")
+        );
+
+        return RedisVectorStore.builder(jedisPooled, embeddingModel)
+                .indexName(analysisCacheIndexName)
+                .prefix(analysisCachePrefix)
+                .metadataFields(metadataFields)
+                .initializeSchema(vectorInitializeSchema)
+                .build();
+    }
+
+    @Bean("analysisEvidenceVectorStore")
+    @Lazy
+    public VectorStore analysisEvidenceVectorStore(
+            JedisPooled jedisPooled,
+            @Qualifier("dashscopeEmbeddingModel") EmbeddingModel embeddingModel
+    ) {
+        List<RedisVectorStore.MetadataField> metadataFields = List.of(
+                RedisVectorStore.MetadataField.tag("evidenceId"),
+                RedisVectorStore.MetadataField.tag("documentType"),
+                RedisVectorStore.MetadataField.numeric("productId"),
+                RedisVectorStore.MetadataField.tag("title"),
+                RedisVectorStore.MetadataField.tag("sourceFile")
+        );
+
+        return RedisVectorStore.builder(jedisPooled, embeddingModel)
+                .indexName(evidenceIndexName)
+                .prefix(evidencePrefix)
+                .metadataFields(metadataFields)
                 .initializeSchema(vectorInitializeSchema)
                 .build();
     }
