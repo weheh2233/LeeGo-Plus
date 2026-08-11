@@ -1199,4 +1199,28 @@ INSERT INTO platform_price (product_id, platform_id, shop_name, price, is_availa
   SELECT id, 4, '阿迪达斯抖音官方旗舰店', 689, 1
   FROM product WHERE product_code = '85';
 
+UPDATE product
+SET description = '旗舰手机测试样本，用于验证高端机型在性能、影像和续航上的完整分析链路。',
+    specification = JSON_OBJECT('屏幕', '6.7英寸', '存储', '256GB', '测试重点', '性能、影像、续航')
+WHERE product_code = '1';
+
+UPDATE product
+SET description = '家用壁挂空调测试样本，规格字段刻意保留不足，用于验证缺失规格与基础商品事实分析。'
+WHERE product_code = '7';
+
+UPDATE product
+SET description = '防晒类测试样本，重点验证宣传边界、适用场景和使用限制。',
+    specification = JSON_OBJECT('规格', '60ml', '场景', '日常防晒', '测试重点', '宣传风险、适用人群、使用限制')
+WHERE product_code = '23';
+
+UPDATE product
+SET description = '保健食品测试样本，用于验证资质、功效宣称和资料缺口。',
+    specification = JSON_OBJECT('规格', '120片', '建议食用量', '每日2片', '测试重点', '蓝帽子、功效宣称')
+WHERE product_code = '56';
+
+UPDATE product
+SET description = '合规风险测试样本，刻意使用高争议宣传语，重点验证模型能否识别虚假或夸大表达。',
+    specification = JSON_OBJECT('测试重点', '宣传风险、证据缺口', '备注', '仅用于开发测试')
+WHERE product_code = '58';
+
 -- 导入完成
