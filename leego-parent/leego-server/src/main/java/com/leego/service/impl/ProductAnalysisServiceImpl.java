@@ -71,34 +71,35 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
                         price.getShopName(),
                         price.getPrice() == null ? null : price.getPrice().doubleValue()))
                 .toList();
-        List<ProductAnalyzeVO.EvidenceInfo> evidence = payload.usedEvidence().stream()
+        List<ProductAnalyzeVO.EvidenceInfo> evidence = safeList(payload.usedEvidence()).stream()
                 .map(item -> new ProductAnalyzeVO.EvidenceInfo(
                         item.evidenceId(), item.scope(), item.title(), item.content()))
                 .toList();
 
+        Double budget = context.budget() == null ? null : context.budget().doubleValue();
         ProductAnalyzeVO.ProductAnalyzeVOBuilder builder = ProductAnalyzeVO.builder()
                 .analysisId(snapshot.entity().getAnalysisId())
                 .productId(context.productId())
                 .productName(context.product().getName())
                 .brand(context.product().getBrand())
                 .category(context.product().getCategory())
-                .budget(context.budget().doubleValue())
+                .budget(budget)
                 .minPrice(context.minPrice() == null ? null : context.minPrice().doubleValue())
                 .platforms(platforms)
-                .ligouValue(calculation.ligouValue())
-                .ligouLevel(calculation.ligouLevel())
+                .ligouValue(calculation == null ? null : calculation.ligouValue())
+                .ligouLevel(calculation == null ? null : calculation.ligouLevel())
                 .summary(payload.analysis())
-                .utilityScore(toDouble(calculation.utilityScore()))
-                .marketFitScore(toDouble(calculation.marketFitScore()))
-                .marketPerformanceScore(toDouble(calculation.marketPerformanceScore()))
-                .baseScore(toDouble(calculation.baseScore()))
-                .priceCoefficient(toDouble(calculation.priceCoefficient()))
-                .scoreMode(calculation.scoreMode())
+                .utilityScore(toDouble(calculation == null ? null : calculation.utilityScore()))
+                .marketFitScore(toDouble(calculation == null ? null : calculation.marketFitScore()))
+                .marketPerformanceScore(toDouble(calculation == null ? null : calculation.marketPerformanceScore()))
+                .baseScore(toDouble(calculation == null ? null : calculation.baseScore()))
+                .priceCoefficient(toDouble(calculation == null ? null : calculation.priceCoefficient()))
+                .scoreMode(calculation == null ? null : calculation.scoreMode())
                 .usedEvidence(evidence)
-                .usedEvidenceIds(payload.usedEvidenceIds())
-                .missingEvidence(payload.missingEvidence())
-                .risks(payload.risks())
-                .alternatives(payload.alternatives())
+                .usedEvidenceIds(safeList(payload.usedEvidenceIds()))
+                .missingEvidence(safeList(payload.missingEvidence()))
+                .risks(safeList(payload.risks()))
+                .alternatives(safeList(payload.alternatives()))
                 .legalWarning(payload.legalWarning())
                 .culturalHeritage(payload.culturalHeritage())
                 .zeroCostAlternative(payload.zeroCostAlternative());
@@ -122,6 +123,10 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
                     "brandPremium", scores.marketPerformance().brandPremium()));
         }
         return builder.build();
+    }
+
+    private <T> List<T> safeList(List<T> values) {
+        return values == null ? List.of() : values;
     }
 
     private Double toDouble(java.math.BigDecimal value) {
