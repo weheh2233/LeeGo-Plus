@@ -245,11 +245,37 @@ class ApiClient {
           productName: `模拟商品 #${analyzeBody.productId || 0}`,
           brand: "模拟品牌",
           category: "演示商品",
+          budget: 300,
           minPrice: 0,
           platforms: [],
           ligouValue: 76,
           ligouLevel: this.getRandomRecommendationLevel(),
-          summary: "这是开发环境模拟分析结果，真实分析将在后端评分和证据链路完成后返回。"
+          summary: "这是开发环境模拟分析结果，真实分析将在后端评分和证据链路完成后返回。",
+          utilityScore: 80,
+          marketFitScore: 72,
+          marketPerformanceScore: null,
+          baseScore: 76,
+          priceCoefficient: 1,
+          scoreMode: "UM",
+          utilityDetails: {
+            functionProfessionalism: 82,
+            durabilityAndLifespan: 78,
+            performanceAndParameters: 80
+          },
+          marketFitDetails: {
+            budgetFit: 75,
+            valueForMoney: 70,
+            priceCompetitiveness: 71
+          },
+          marketPerformanceDetails: null,
+          usedEvidence: [],
+          usedEvidenceIds: [],
+          missingEvidence: ["模拟数据缺少真实证据"],
+          risks: ["模拟结果仅用于前端联调"],
+          alternatives: ["使用真实后端联调后查看完整结果"],
+          legalWarning: null,
+          culturalHeritage: null,
+          zeroCostAlternative: null
         } as T,
         timestamp: Date.now()
       };
