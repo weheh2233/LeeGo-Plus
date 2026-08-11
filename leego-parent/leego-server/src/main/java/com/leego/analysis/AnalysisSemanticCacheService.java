@@ -52,6 +52,7 @@ public class AnalysisSemanticCacheService {
         this.cacheVectorStore = cacheVectorStore;
         this.analysisMapper = analysisMapper;
     }
+
 //查缓存
     public Optional<CacheHit> find(AnalysisContext context) {
         if (!enabled) {
@@ -89,6 +90,7 @@ public class AnalysisSemanticCacheService {
                 context.productId(), elapsedMillis(startNanos));
         return Optional.empty();
     }
+
 //写缓存
     public void index(AnalysisContext context, String analysisId) {
         if (!enabled || analysisId == null || analysisId.isBlank()) {

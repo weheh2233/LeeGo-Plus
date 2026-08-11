@@ -58,6 +58,24 @@ class LigouValueCalculatorTest {
     }
 
     @Test
+    void returnsNoFinalValueWhenBudgetIsMissing() {
+        LigouCalculationResult result = calculator.calculate(
+                input(80, 70, 60.0),
+                BigDecimal.valueOf(150),
+                null
+        );
+
+        assertEquals(new BigDecimal("80.00"), result.utilityScore());
+        assertEquals(new BigDecimal("60.00"), result.marketPerformanceScore());
+        assertNull(result.marketFitScore());
+        assertNull(result.baseScore());
+        assertNull(result.priceCoefficient());
+        assertNull(result.ligouValue());
+        assertNull(result.ligouLevel());
+        assertEquals("NO_BUDGET", result.scoreMode());
+    }
+
+    @Test
     void rejectsScoresOutsideZeroToOneHundred() {
         assertThrows(IllegalArgumentException.class, () -> calculator.calculate(
                 input(101, 70, null),

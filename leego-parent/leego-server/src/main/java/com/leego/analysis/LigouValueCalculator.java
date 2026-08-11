@@ -18,9 +18,6 @@ public class LigouValueCalculator {
         if (input == null || input.utility() == null) {
             throw new IllegalArgumentException("U 的全部分项不能为空");
         }
-        if (budget == null || budget.signum() <= 0) {
-            throw new IllegalArgumentException("预算必须大于 0");
-        }
 
         LigouScoreInput.UtilityScores utility = input.utility();
         validateScore("功能专业度", utility.functionProfessionalism());
@@ -43,6 +40,16 @@ public class LigouValueCalculator {
                     market.valueRetention(), 0.35,
                     market.brandPremium(), 0.25
             );
+        }
+
+        if (budget == null) {
+            return new LigouCalculationResult(
+                    scale(u), null, scale(w), null,
+                    null, null, null, "NO_BUDGET"
+            );
+        }
+        if (budget.signum() <= 0) {
+            throw new IllegalArgumentException("预算必须大于 0");
         }
 
         if (lowestAvailablePrice == null) {

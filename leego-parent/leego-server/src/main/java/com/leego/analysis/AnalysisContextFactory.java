@@ -37,8 +37,9 @@ public class AnalysisContextFactory {
         if (!containsProductId(searchRecord.getResultProductIds(), productId)) {
             throw new IllegalArgumentException("商品不属于当前搜索结果");
         }
-        if ( searchRecord.getBudget() <= 0) {
-            throw new IllegalArgumentException("当前搜索没有有效预算，无法进行深度分析");
+        Double budgetValue = searchRecord.getBudget();
+        if (budgetValue != null && budgetValue <= 0) {
+            throw new IllegalArgumentException("预算必须大于 0");
         }
 
         Product product = productMapper.selectById(productId);
@@ -52,7 +53,7 @@ public class AnalysisContextFactory {
                 .filter(Objects::nonNull)
                 .min(BigDecimal::compareTo)
                 .orElse(null);
-        BigDecimal budget = BigDecimal.valueOf(searchRecord.getBudget());
+        BigDecimal budget = budgetValue == null ? null : BigDecimal.valueOf(budgetValue);
         String productContent = buildProductContent(product, prices);
 
         return new AnalysisContext(
@@ -130,6 +131,9 @@ public class AnalysisContextFactory {
     }
 
     static String budgetBucket(BigDecimal budget) {
+        if (budget == null) {
+            return "NO_BUDGET";
+        }
         if (budget.compareTo(BigDecimal.valueOf(100)) <= 0) {
             return "0-100";
         }

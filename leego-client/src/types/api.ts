@@ -175,15 +175,38 @@ export interface ProductAnalyzeResponse {
   productName: string;
   brand?: string;
   category?: string;
-  minPrice: number;
+  budget?: number | null;
+  minPrice?: number | null;
   platforms: {
     platformId: string;
     shopName: string;
-    price: number;
+    price?: number | null;
   }[];
-  ligouValue: number;
-  ligouLevel: string;
+  ligouValue?: number | null;
+  ligouLevel?: string | null;
   summary: string;
+  utilityScore?: number | null;
+  marketFitScore?: number | null;
+  marketPerformanceScore?: number | null;
+  baseScore?: number | null;
+  priceCoefficient?: number | null;
+  scoreMode?: string | null;
+  utilityDetails?: Record<string, number> | null;
+  marketFitDetails?: Record<string, number> | null;
+  marketPerformanceDetails?: Record<string, number> | null;
+  usedEvidence?: {
+    evidenceId: string;
+    scope: string;
+    title: string;
+    content: string;
+  }[];
+  usedEvidenceIds?: string[];
+  missingEvidence?: string[];
+  risks?: string[];
+  alternatives?: string[];
+  legalWarning?: string | null;
+  culturalHeritage?: string | null;
+  zeroCostAlternative?: string | null;
 }
 
 // ============================================
