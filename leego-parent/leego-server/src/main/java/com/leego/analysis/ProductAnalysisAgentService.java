@@ -103,7 +103,7 @@ public class ProductAnalysisAgentService {
                 + "商品ID：" + context.productId() + "\n"
                 + "ProductContent：\n" + context.productContent();
     }
-
+//无法读取具体prompt文档时的降级策略
     private String agentRules() {
         return """
                 你现在执行单商品 Agent 深度分析。
