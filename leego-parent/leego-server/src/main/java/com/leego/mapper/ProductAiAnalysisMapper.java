@@ -18,6 +18,33 @@ public interface ProductAiAnalysisMapper {
     @Select("SELECT * FROM product_ai_analysis WHERE analysis_id = #{analysisId}")
     ProductAiAnalysis selectByAnalysisId(@Param("analysisId") String analysisId);
 
+    @Select("""
+        SELECT id,
+               analysis_id AS analysisId,
+               product_id AS productId,
+               user_id AS userId,
+               query_id AS queryId,
+               budget,
+               ligou_value AS ligouValue,
+               ligou_level AS ligouLevel,
+               score_breakdown AS scoreBreakdown,
+               evidence_confidence AS evidenceConfidence,
+               summary,
+               risks,
+               alternatives,
+               model,
+               prompt_version AS promptVersion,
+               scoring_version AS scoringVersion,
+               created_at AS createdAt
+        FROM product_ai_analysis
+        WHERE analysis_id = #{analysisId}
+          AND user_id = #{userId}
+        """)
+    ProductAiAnalysis selectOwnedByAnalysisId(
+            @Param("analysisId") String analysisId,
+            @Param("userId") Long userId
+    );
+
     /**
      * 根据主键ID查询
      */

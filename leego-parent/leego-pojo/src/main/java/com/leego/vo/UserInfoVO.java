@@ -24,12 +24,13 @@ public class UserInfoVO {
     private String email;
     
     private String avatar;
-    
+
+    private Integer gender;
+
     private Integer role;
     
     private Integer status;
     
     private LocalDateTime createdAt;
 
-    private Integer gender;
 }
