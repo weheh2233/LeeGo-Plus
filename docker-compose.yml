@@ -15,6 +15,7 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - ./leego-parent/docker.mysql.init/01-init-schema.sql:/docker-entrypoint-initdb.d/01-init-schema.sql
+      - ./leego-parent/docker.mysql.init/02-seed-data.sql:/docker-entrypoint-initdb.d/02-seed-data.sql
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
@@ -67,6 +68,7 @@ services:
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-123456}
       # AI API Key（从环境变量或 .env 文件读取）
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       # JVM 参数
       JAVA_OPTS: -Xms512m -Xmx1024m -XX:+UseG1GC
     ports:

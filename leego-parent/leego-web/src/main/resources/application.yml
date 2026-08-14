@@ -108,10 +108,17 @@ leego:
     prompt-version: product-analysis-agent-v2
     scoring-version: ligou-umw-v1
     evidence-index-version: analysis-evidence-v3-mock
+    session:
+      sse-timeout-millis: ${ANALYSIS_SESSION_SSE_TIMEOUT_MILLIS:180000}
+      heartbeat-interval-millis: ${ANALYSIS_SESSION_HEARTBEAT_INTERVAL_MILLIS:15000}
+      model-idle-timeout-millis: ${ANALYSIS_SESSION_MODEL_IDLE_TIMEOUT_MILLIS:60000}
+      model-max-retries: ${ANALYSIS_SESSION_MODEL_MAX_RETRIES:1}
+      model-retry-backoff-millis: ${ANALYSIS_SESSION_MODEL_RETRY_BACKOFF_MILLIS:1000}
     cache:
       enabled: true
       index-name: analysis-cache-index-v1
       prefix: "analysis-cache:"
+      exact-prefix: "analysis-cache-exact:"
       similarity-threshold: 0.88
       ttl-seconds: 604800
     evidence:
