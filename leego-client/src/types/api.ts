@@ -171,6 +171,7 @@ export interface ProductAnalyzeRequest {
 
 // AI分析响应
 export interface ProductAnalyzeResponse {
+  analysisId: string;
   productId: number;
   productName: string;
   brand?: string;
@@ -207,6 +208,44 @@ export interface ProductAnalyzeResponse {
   legalWarning?: string | null;
   culturalHeritage?: string | null;
   zeroCostAlternative?: string | null;
+}
+
+export interface VipPermission {
+  allowed: boolean;
+  admin: boolean;
+  vip: boolean;
+  reason: string;
+  expiresAt?: string | null;
+}
+
+export interface AnalysisSession {
+  sessionId: string;
+  analysisId: string;
+  state: string;
+  userMessageCount: number;
+  status: number;
+  canSend: boolean;
+  vipAllowed: boolean;
+  vipReason: string;
+  lastActiveAt?: string | null;
+}
+
+export interface AnalysisSessionMessage {
+  cursor: number;
+  messageId: string;
+  role: 'USER' | 'ASSISTANT';
+  messageType: string;
+  content: string;
+  payloadJson?: string | null;
+  usedEvidenceIds?: string | null;
+  status: 'GENERATING' | 'COMPLETED' | 'FAILED';
+  createdAt?: string | null;
+}
+
+export interface AnalysisSessionHistory {
+  list: AnalysisSessionMessage[];
+  hasMore: boolean;
+  nextCursor?: number | null;
 }
 
 // ============================================
