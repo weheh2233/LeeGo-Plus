@@ -33,6 +33,17 @@ export async function GET(request: NextRequest) {
       const errorData = await response.text();
       throw new Error(`Backend error: ${response.status} - ${errorData}`);
     }
+
+    if (response.headers.get('content-type')?.includes('text/event-stream')) {
+      return new Response(response.body, {
+        status: response.status,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        },
+      });
+    }
     
     const data = await response.json();
     
@@ -78,6 +89,17 @@ export async function POST(request: NextRequest) {
     if (!response.ok) {
       const errorData = await response.text();
       throw new Error(`Backend error: ${response.status} - ${errorData}`);
+    }
+
+    if (response.headers.get('content-type')?.includes('text/event-stream')) {
+      return new Response(response.body, {
+        status: response.status,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          Connection: 'keep-alive',
+        },
+      });
     }
     
     const data = await response.json();

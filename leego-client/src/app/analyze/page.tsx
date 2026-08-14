@@ -7,8 +7,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CheckCircle2, MessageCircle, Sparkles, TrendingUp } from "lucide-react";
+import { CheckCircle2, MessageCircle, TrendingUp } from "lucide-react";
 import { analyzeProduct } from "@/lib/api";
+import { AnalysisFollowUp } from "@/components/analysis/AnalysisFollowUp";
 import { ProductAnalyzeResponse } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
@@ -349,12 +350,10 @@ function AnalyzePageContent() {
                   <MessageCircle className="mr-2 h-4 w-4" />
                   反馈问题
                 </Button>
-                <Button className="w-full" variant="outline" disabled>
-                  <Sparkles className="mr-2 h-4 w-4" />
-                  VIP 继续追问（后续开放）
-                </Button>
               </CardContent>
             </Card>
+
+            <AnalysisFollowUp analysisId={analysis.analysisId} />
           </div>
         </div>
       </div>
