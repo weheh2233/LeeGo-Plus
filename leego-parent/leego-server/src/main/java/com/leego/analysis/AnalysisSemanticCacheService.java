@@ -2,6 +2,7 @@ package com.leego.analysis;
 
 import com.leego.entity.ProductAiAnalysis;
 import com.leego.mapper.ProductAiAnalysisMapper;
+import cn.hutool.crypto.SecureUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
@@ -10,6 +11,7 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -26,6 +28,7 @@ public class AnalysisSemanticCacheService {
 
     private final VectorStore cacheVectorStore;
     private final ProductAiAnalysisMapper analysisMapper;
+    private final StringRedisTemplate redisTemplate;
 
     @Value("${leego.analysis.cache.enabled:true}")
     private boolean enabled;
@@ -35,6 +38,9 @@ public class AnalysisSemanticCacheService {
 
     @Value("${leego.analysis.cache.ttl-seconds:604800}")
     private long ttlSeconds;
+
+    @Value("${leego.analysis.cache.exact-prefix:analysis-cache-exact:}")
+    private String exactCachePrefix;
 
     @Value("${leego.analysis.prompt-version:product-analysis-agent-v1}")
     private String promptVersion;
@@ -47,10 +53,12 @@ public class AnalysisSemanticCacheService {
 
     public AnalysisSemanticCacheService(
             @Lazy @Qualifier("analysisCacheVectorStore") VectorStore cacheVectorStore,
-            ProductAiAnalysisMapper analysisMapper
+            ProductAiAnalysisMapper analysisMapper,
+            StringRedisTemplate redisTemplate
     ) {
         this.cacheVectorStore = cacheVectorStore;
         this.analysisMapper = analysisMapper;
+        this.redisTemplate = redisTemplate;
     }
 
 //查缓存
@@ -61,7 +69,23 @@ public class AnalysisSemanticCacheService {
 //Optional 是 Java 里的一个“可能有值，也可能没值”的容器，用来减少直接写 null 判断。
 
         long startNanos = System.nanoTime();
-        long earliestEpoch = Instant.now().minusSeconds(ttlSeconds).getEpochSecond();//
+        long earliestEpoch = Instant.now().minusSeconds(ttlSeconds).getEpochSecond();
+
+        try {
+            String analysisId = redisTemplate.opsForValue().get(exactCacheKey(context));
+            if (analysisId != null && !analysisId.isBlank()) {
+                ProductAiAnalysis snapshot = analysisMapper.selectByAnalysisId(analysisId);
+                if (snapshot != null) {
+                    log.info("商品分析精确缓存命中: productId={}, analysisId={}, elapsedMs={}",
+                            context.productId(), analysisId, elapsedMillis(startNanos));
+                    return Optional.of(new CacheHit(snapshot, 1.0));
+                }
+                redisTemplate.delete(exactCacheKey(context));
+            }
+        } catch (Exception e) {
+            log.warn("商品分析精确缓存查询失败，继续尝试语义缓存: productId={}", context.productId(), e);
+        }
+
         SearchRequest request = SearchRequest.builder()
                 .query(context.semanticCacheText())
                 .topK(CACHE_TOP_K)
@@ -78,6 +102,8 @@ public class AnalysisSemanticCacheService {
                 ProductAiAnalysis snapshot = analysisMapper.selectByAnalysisId(analysisId);
                 if (snapshot != null) {
                     double similarity = document.getScore() == null ? 0.0 : document.getScore();
+                    long createdAtEpoch = metadataLong(document, "createdAtEpoch");
+                    indexExact(context, analysisId, remainingTtlSeconds(createdAtEpoch));
                     log.info("商品分析缓存查询完成: productId={}, hit=true, similarity={}, elapsedMs={}",
                             context.productId(), similarity, elapsedMillis(startNanos));
                     return Optional.of(new CacheHit(snapshot, similarity));
@@ -121,6 +147,28 @@ public class AnalysisSemanticCacheService {
         } catch (Exception e) {
             log.warn("分析语义缓存写入失败，不影响本次结果: analysisId={}", analysisId, e);
         }
+        indexExact(context, analysisId);
+    }
+
+    public void indexExact(AnalysisContext context, String analysisId) {
+        indexExact(context, analysisId, ttlSeconds);
+    }
+
+    private void indexExact(AnalysisContext context, String analysisId, long exactTtlSeconds) {
+        if (!enabled || analysisId == null || analysisId.isBlank()) {
+            return;
+        }
+        if (exactTtlSeconds <= 0) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set(
+                    exactCacheKey(context),
+                    analysisId,
+                    java.time.Duration.ofSeconds(exactTtlSeconds));
+        } catch (Exception e) {
+            log.warn("商品分析精确缓存写入失败，不影响本次结果: analysisId={}", analysisId, e);
+        }
     }
 
     public String promptVersion() {
@@ -147,9 +195,41 @@ public class AnalysisSemanticCacheService {
         );
     }
 
+    String exactCacheKey(AnalysisContext context) {
+        String canonical = String.join("\n",
+                String.valueOf(context.productId()),
+                context.normalizedQuery(),
+                context.budgetBucket(),
+                promptVersion,
+                scoringVersion,
+                evidenceIndexVersion,
+                context.contentVersion(),
+                context.priceVersion());
+        return exactCachePrefix + SecureUtil.sha256(canonical);
+    }
+
     private String metadataString(Document document, String key) {
         Object value = document.getMetadata().get(key);
         return value == null ? null : value.toString();
+    }
+
+    private long metadataLong(Document document, String key) {
+        Object value = document.getMetadata().get(key);
+        if (value == null) {
+            return 0;
+        }
+        try {
+            return Long.parseLong(value.toString());
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private long remainingTtlSeconds(long createdAtEpoch) {
+        if (createdAtEpoch <= 0) {
+            return ttlSeconds;
+        }
+        return ttlSeconds - (Instant.now().getEpochSecond() - createdAtEpoch);
     }
 
     private String escape(String value) {

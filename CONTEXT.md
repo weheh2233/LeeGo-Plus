@@ -117,8 +117,9 @@ _避免_: 普通登录用户、分析管理员
 - 聊天模型：首页聊天和商品深度分析统一使用 DeepSeek 官方 API；DashScope 仅用于 Embedding 和向量化，分析客户端复用官方 DeepSeek Key。
 
 - 分析请求已经收敛为 `productId + queryId`；`AnalysisContextFactory` 一次读取搜索记录、商品和在售报价，预算不接受客户端覆盖。
-- `AnalysisSemanticCacheService` 使用独立 Redis 向量索引召回分析快照，`product_ai_analysis` 保存完整结构化快照；命中会复制快照并生成新的 `analysisId`。
+- `AnalysisSemanticCacheService` 先用不含 `userId/queryId` 的稳定精确键查 Redis 指针，再使用独立 Redis 向量索引召回分析快照；`product_ai_analysis` 保存完整结构化快照，命中会复制快照并生成新的 `analysisId`。
 - `EvidenceIndexInitializer` 和 `EvidenceSearchService` 使用独立商品/法规证据索引；Agent 工具最多检索两次，最终证据 ID由后端校验。
 - `LigouValueCalculator` 固定执行 UM/UMW、最低价 P、预算 B 和 K；无在售报价时 M、K、最终理购值为空。
 - `ProductAnalysisAgentService` 先让模型阅读 `ProductContent`，资料不足时才调用 `searchEvidence`，完成分项评分后调用 `calculateLigouValue`；模型内部自检不返回前端。
 - 新增分析索引与证据索引操作失败会降级，但项目原有商品 Redis Vector Store 当前仍要求 Redis 在应用启动前可连接。
+
