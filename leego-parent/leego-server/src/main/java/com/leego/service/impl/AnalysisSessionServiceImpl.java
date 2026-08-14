@@ -15,6 +15,9 @@ import com.leego.service.AnalysisSessionService;
 import com.leego.service.VipPermissionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
@@ -53,6 +56,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
     private final ProductAiAnalysisMapper analysisMapper;
     private final VipPermissionService vipPermissionService;
     private final ChatClient analysisSessionChatClient;
+    private final ChatMemory analysisSessionChatMemory;
     private final Resource promptResource;
     private final long sseTimeoutMillis;//sse超时时间断开
     private final long heartbeatIntervalMillis;//心跳时间
@@ -66,6 +70,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             ProductAiAnalysisMapper analysisMapper,
             VipPermissionService vipPermissionService,
             @Qualifier("analysisSessionChatClient") ChatClient analysisSessionChatClient,
+            @Qualifier("analysisSessionChatMemory") ChatMemory analysisSessionChatMemory,
             @Value("classpath:AI_prompts/analysis-session-prompt.txt") Resource promptResource,
             @Value("${leego.analysis.session.sse-timeout-millis:180000}") long sseTimeoutMillis,
             @Value("${leego.analysis.session.heartbeat-interval-millis:15000}") long heartbeatIntervalMillis,
@@ -78,6 +83,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         this.analysisMapper = analysisMapper;
         this.vipPermissionService = vipPermissionService;
         this.analysisSessionChatClient = analysisSessionChatClient;
+        this.analysisSessionChatMemory = analysisSessionChatMemory;
         this.promptResource = promptResource;
         this.sseTimeoutMillis = Math.max(30_000L, sseTimeoutMillis);
         this.heartbeatIntervalMillis = Math.max(1_000L, heartbeatIntervalMillis);
@@ -223,7 +229,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {//回调函数(钩子函数)
             @Override
             public void afterCommit() {
-                generate(emitter, session, analysis, history, finalUserMessage, assistantMessage);
+                generate(emitter, session,analysis ,history,finalUserMessage, assistantMessage,userId);
             }
         });
         return emitter;
@@ -249,7 +255,8 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             ProductAiAnalysis analysis,
             List<AnalysisSessionMessage> history,
             AnalysisSessionMessage userMessage,
-            AnalysisSessionMessage assistantMessage
+            AnalysisSessionMessage assistantMessage,
+            Long userId
     ) {
         AtomicBoolean finished = new AtomicBoolean(false);//设置一个线程安全的布尔值初始值为false
         //：保证成功、失败、超时只能有一个最终状态。
@@ -310,12 +317,19 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
 
         try {
             sendEvent(emitter, "status", Map.of("phase", "thinking", "message", "正在结合分析结果理解问题"));
-            String systemPrompt = readSystemPrompt();
-            String userPrompt = buildUserPrompt(session, analysis, history, userMessage.getContent());
+
+            String conversationId = "vip-analysis:" + userId + ":" + session.getSessionId();
+            String currentQuestion=userMessage.getContent();
+
+            // Redis 为空时，用 MySQL 已完成历史回填
+            seedMemoryFromMySql(conversationId, history);
+            String systemPrompt = readSystemPrompt()+"\n\n"+buildAnalysisContext(session,analysis);
+
 
             Flux<String> modelContent = analysisSessionChatClient.prompt()
                     .system(systemPrompt)
-                    .user(userPrompt)
+                    .user(currentQuestion)
+                    .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId) )
                     .stream()
                     .content()
                     .timeout(Duration.ofMillis(modelIdleTimeoutMillis));//设置响应超时时间
@@ -375,6 +389,8 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             failGeneration(emitter, assistantMessage, answer.toString(), "回复生成失败，请稍后重试", finished);
         }
     }
+
+
 
     //生成完成
     private void completeGeneration(
@@ -521,11 +537,42 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
                 .toList();
     }
 
-    private String buildUserPrompt(    //这也就代表了用户提示词是一个不断变大的长文本，不断发给ai
+
+    private void seedMemoryFromMySql(String conversationId, List<AnalysisSessionMessage> history) {
+        if (conversationId == null || conversationId.isBlank()
+                || history == null || history.isEmpty()) {
+            return;
+        }
+
+        // 只在 Redis 没有上下文时回填，避免每次追问重复写入同一批历史消息。
+        if (!analysisSessionChatMemory.get(conversationId).isEmpty()) {
+            return;
+        }
+
+        for (AnalysisSessionMessage message : history) {
+            if (message == null || message.getContent() == null || message.getContent().isBlank()) {
+                continue;
+            }
+            if ("USER".equals(message.getRole())) {
+                analysisSessionChatMemory.add(
+                        conversationId,
+                        new UserMessage(message.getContent())
+                );
+            } else if ("ASSISTANT".equals(message.getRole())) {
+                analysisSessionChatMemory.add(
+                        conversationId,
+                        new AssistantMessage(message.getContent())
+                );
+            }
+        }
+    }
+
+
+
+   //ai首次分析快照与当前会话状态（给ai看到第一句话）
+    private String buildAnalysisContext(
             AnalysisSession session,
-            ProductAiAnalysis analysis,
-            List<AnalysisSessionMessage> history,
-            String currentQuestion
+            ProductAiAnalysis analysis
     ) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("【首次分析快照】\n")
@@ -539,17 +586,8 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
                 .append("替代建议JSON: ").append(nullToEmpty(analysis.getAlternatives())).append("\n\n")
                 .append("【会话状态】\n")
                 .append("state: ").append(session.getState()).append('\n')
-                .append("recommendationContext: ").append(nullToEmpty(session.getRecommendationContext())).append("\n\n")
-                .append("【最近对话】\n");
-        if (history.isEmpty()) {
-            prompt.append("（无）\n");
-        } else {
-            for (AnalysisSessionMessage message : history) {
-                prompt.append("USER".equals(message.getRole()) ? "用户: " : "助手: ")
-                        .append(nullToEmpty(message.getContent())).append('\n');
-            }
-        }
-        prompt.append("\n【本轮用户问题】\n").append(currentQuestion);
+                .append("recommendationContext: ").append(nullToEmpty(session.getRecommendationContext())).append("\n\n");
+
         return prompt.toString();
     }
 

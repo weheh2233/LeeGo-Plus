@@ -36,7 +36,7 @@ public class OpenAiCompatibleChatConfig {
     @Value("${leego.ai.analysis.base-url}")
     private String analysisBaseUrl;
 
-    @Value("${leego.ai.home-chat.api-key:}")
+    @Value("${leego.ai.analysis.api-key:}")
     private String analysisApiKey;
 
     @Value("${leego.ai.analysis.model}")
@@ -52,7 +52,13 @@ public class OpenAiCompatibleChatConfig {
         return createChatModel(analysisBaseUrl, analysisApiKey, analysisModelName, 0.2, observationRegistry);
     }
 
-
+    @Bean("analysisSessionChatMemory")
+    public MessageWindowChatMemory analysisSessionChatMemory(RedissonRedisChatMemoryRepository redisChatMemoryRepository) {
+        return MessageWindowChatMemory.builder()
+                .chatMemoryRepository(redisChatMemoryRepository)
+                .maxMessages(20)
+                .build();
+    }
 
     @Bean("homeChatClient")
     public ChatClient homeChatClient(
@@ -72,6 +78,14 @@ public class OpenAiCompatibleChatConfig {
     @Bean("analysisChatClient")
     public ChatClient analysisChatClient(@Qualifier("analysisChatModel") ChatModel analysisChatModel) {
         return ChatClient.builder(analysisChatModel).build();
+    }
+
+    @Bean("analysisSessionChatClient")
+    public ChatClient analysisSessionChatClient(@Qualifier("analysisChatModel") ChatModel analysisChatModel,
+                                                @Qualifier("analysisSessionChatMemory")MessageWindowChatMemory memory) {
+        return ChatClient.builder(analysisChatModel)
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build())
+                .build();
     }
 
     private ChatModel createChatModel(
