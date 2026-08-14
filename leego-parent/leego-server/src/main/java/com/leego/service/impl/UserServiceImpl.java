@@ -213,9 +213,11 @@ public class UserServiceImpl implements UserService {
                 .phone(user.getPhone())
                 .email(user.getEmail())
                 .avatar(user.getAvatarUrl())
+                .gender(user.getGender())
                 .role(user.getRole())
                 .status(user.getStatus())
                 .createdAt(user.getCreatedAt())
+
                 .build();
         
         LoginVO loginVO = new LoginVO();
