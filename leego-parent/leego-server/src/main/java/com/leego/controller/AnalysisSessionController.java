@@ -3,9 +3,11 @@ package com.leego.controller;
 import com.leego.dto.AnalysisSessionMessageRequest;
 import com.leego.records.AnalysisSessionHistoryVO;
 import com.leego.records.AnalysisSessionVO;
+import com.leego.records.ProductAnalyzeVO;
 import com.leego.records.VipPermissionVO;
 import com.leego.result.Result;
 import com.leego.service.AnalysisSessionService;
+import com.leego.service.VipRecommendationSelectionService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +31,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class AnalysisSessionController {
 
     private final AnalysisSessionService analysisSessionService;
+    private final VipRecommendationSelectionService recommendationSelectionService;
 
     @GetMapping("/vip-permission")
     public Result<VipPermissionVO> vipPermission(HttpServletRequest request) {
@@ -68,6 +71,26 @@ public class AnalysisSessionController {
         } catch (Exception e) {
             log.error("读取VIP追问历史失败: sessionId={}", sessionId, e);
             return Result.error("追问历史读取失败，请稍后重试");
+        }
+    }
+
+    /** 选择推荐卡片中的商品，创建新的搜索上下文并进入标准深度分析。 */
+    @PostMapping("/{sessionId}/recommendations/{productId}/analyze")
+    public Result<ProductAnalyzeVO> analyzeRecommendation(
+            @PathVariable String sessionId,
+            @PathVariable Long productId,
+            HttpServletRequest request
+    ) {
+        try {
+            return Result.success(recommendationSelectionService.analyzeRecommendedProduct(
+                    userId(request), sessionId, productId));
+        } catch (SecurityException e) {
+            return Result.error(403, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            return Result.error(400, e.getMessage());
+        } catch (Exception e) {
+            log.error("选择VIP推荐商品分析失败: sessionId={}, productId={}", sessionId, productId, e);
+            return Result.error("推荐商品分析失败，请稍后重试");
         }
     }
 
