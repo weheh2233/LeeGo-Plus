@@ -247,6 +247,8 @@ Embedding 模型没有明显选错。问题在于把它当作完整排序器使�
 
 整改：所有受保护接口只从 JWT 获取 userId，请求体删除 userId。Controller 不再捕获所有异常后返回模糊超时消息，由统一异常处理器输出一致错误码。
 
+**整改状态（2026-10-07 复核）**：身份部分已整改。`AISearchRequest`（keyword / budget / queryId / pageNum / pageSize）、`ProductAnalyzeRequest`（productId / queryId）、`AddFavoriteDTO`（productId）均已不含 userId；Controller 统一从 `request.getAttribute("userId")` 取身份；前端三处搜索调用（search / category / favorites 页）残留的 `userId`、`gender` 字段已删除。**异常处理部分未整改**：`AIShopSearchController` 仍 `catch (Exception)` 后返回含糊的「AI服务调用超时，请稍后再试」，且项目内没有 `@RestControllerAdvice` 统一异常处理器。
+
 #### P0-08 Mock、测试 Token 与测试页面可进入应用代码
 
 位置：
@@ -421,6 +423,32 @@ SaaLLMConfig 的 qwenChatClient 默认挂载 Redis MessageChatMemoryAdvisor；�
 - supportChatClient：独立客服 Prompt 与记忆命名空间。
 - evidenceChatClient：以 userId、productId、analysisId 组成会话边界。
 - 客户端不允许提交 system 角色覆盖服务端安全 Prompt。
+
+#### P1-12 VIP 追问同一会话目前只能串行生成
+
+位置：
+
+- `leego-parent/leego-server/src/main/java/com/leego/service/impl/AnalysisSessionServiceImpl.java:221` 使用 `SELECT ... FOR UPDATE` 锁定会话。
+- `leego-parent/leego-server/src/main/java/com/leego/service/impl/AnalysisSessionServiceImpl.java:245` 检查同一会话是否已有 `GENERATING` 助手消息。
+- `leego-parent/leego-server/src/main/java/com/leego/mapper/AnalysisSessionMapper.java:101` 统计生成中的助手消息。
+
+问题：
+
+- 同一 `sessionId` 同时提交多个追问时，后到请求会等待数据库事务锁，随后返回“当前会话已有回复正在生成”，不会排队执行，也不会并行生成。
+- 这是当前保护会话状态和 Redis 对话记忆一致性的实现，但“拒绝并发”是否符合产品预期仍未最终确认。
+- 不同用户或不同会话之间不受这条规则限制；该问题不是全局用户请求串行化。
+
+待决策与整改方向：
+
+1. 若产品要求严格保持上下文顺序，保留串行策略，并将前端状态、冲突码和重试提示统一为可感知的排队/稍后重试体验。
+2. 若产品需要同一会话并发追问，必须先定义消息排序、上下文快照、取消旧请求和 Redis/MySQL 持久化规则，再移除或改造 `GENERATING` 检查，不能直接放开并发。
+
+验收：
+
+- 明确同一 `sessionId` 的并发策略（拒绝、排队或并行）。
+- 通过两个并发请求验证数据库状态、SSE 事件顺序、Redis 记忆和页面展示结果一致。
+
+**状态（2026-10-07）**：仍未决策，实现保持「拒绝并发」不变；这是当前唯一一条未收口的 P1 项，已单独记录在 `待解决问题清单（给人看的版本-新版）.md`。
 
 ### 4.4 P2：接口、前端与仓库整洁度
 

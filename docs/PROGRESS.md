@@ -128,7 +128,7 @@
 
 ### 应用启动状态
 - **Backend**: 启动成功，搜索接口验收通过
-- **Frontend**: 本阶段未检查（按要求只处理后端）
+- **Frontend**: 已检查；搜索页已接入分页「换一批」，搜索请求体已删除废弃的 `userId` / `gender` 字段
 
 ---
 
@@ -149,8 +149,8 @@
 - [x] Redis 恢复并重启后端后：向量召回恢复为 20，Redis schema 已持久化
 
 ### 后续整洁度工作（P2/非阻塞）
-- [ ] 删除 `ProductVectorServiceImpl.java`（全注释）
-- [ ] Mapper XML 中 typeHandler 引用完全清理
+- [x] 删除 `ProductVectorServiceImpl.java`（全注释）—— 文件已不存在
+- [x] Mapper XML 中 typeHandler 引用完全清理 —— XML 中已无引用；遗留的 `com.leego.config.JsonTypeHandler` 类本身未被任何配置或映射使用，属死代码，可另行删除
 - [ ] docker-compose.yml 移除 `version` 字段（已废弃）
 
 ---
@@ -182,7 +182,7 @@ docker compose ps
 curl http://localhost:8081/  # 应返回 404（无根处理器），不是 500
 
 # 确认 MySQL 数据库
-docker compose exec -T mysql mysql -u root -p1234 leego -e "SELECT COUNT(*) FROM product;"  # 当前演示数据应返回 75
+docker compose exec -T mysql mysql -u root -p"$MYSQL_ROOT_PASSWORD" leego -e "SELECT COUNT(*) FROM product;"  # 当前演示数据应返回 85
 
 # 确认 Redis
 docker compose exec -T redis redis-cli ping  # 应返回 PONG
@@ -209,6 +209,8 @@ docker compose exec -T redis redis-cli ping  # 应返回 PONG
 - **健康检查改为 `/`**：因 Actuator 端点配置复杂，改为访问根路径（必需）
 - **PlatformPriceInfoTypeHandler 删除**：冗余实现，无对应实体结构
 - **搜索阶段生成模型调用**：已删除 qwen 调用，从"两次致命调用"降到仅分析阶段 1 次
+- **数据规模策略（2026-10-07）**：不接入自动爬虫、实时采集或实时多平台比价（抓取链路不可用），改为持续扩充商品数据集来支撑召回效果与演示。相应地，Kafka 不引入；支付、订单、购物车不在本项目建设范围内。
+- **搜索分页语义（2026-10-07）**：「换一批」等同翻页，沿用首次搜索保存的完整排序列表切片，不重新召回、不重新重排。代码路径一直存在，本轮补齐前端入口。
 
 ---
 
@@ -220,6 +222,15 @@ docker compose exec -T redis redis-cli ping  # 应返回 PONG
 - [x] 命名规范一致（camelCase Java、snake_case SQL）
 - [x] 注释清晰（关键逻辑有注释，无冗余注释）
 ---
+
+## 十、本轮变更（2026-10-07）
+
+- **ES 相关日志中文化**：`EsServiceImpl`、`KeywordIndexInitializer` 的日志与异常消息改为中文，术语（ES / query / count / MySQL）保留英文。
+- **ES 索引启动同步加退避重试**：`KeywordIndexInitializer` 由 `@PostConstruct` 改为 `ApplicationReadyEvent` 监听，默认最多 6 次尝试、2s 起指数退避（上限 16s）。此前 ES 容器冷启动慢于应用时，一次性同步失败会被静默降级，关键词索引长期为空且不自愈。
+- **补全 75 条商品的 description**：新增 `docker.mysql.init/08-fill-product-descriptions.sql`（幂等 UPDATE，只填空白描述），已应用到运行库。description 同时进入 ES（`description^1.5`）与向量语义文本 `buildSemanticText`，因此改动后必须重启应用重建两层索引。
+- **搜索页接入「换一批」**：`search/page.tsx` 传递增 `pageNum` 并复用首次响应返回的 `queryId`；翻页期间保留当前商品列表，只禁用按钮；`hasMore=false` 时按钮置灰并显示「已全部展示」。
+- **删除搜索请求中的废弃字段**：前端三处搜索调用（search / category / favorites 页）移除 `userId`、`gender`，`ProductSearchRequest` 类型同步删除这两个字段——身份由 JWT 提供，预算由搜索会话读取。
+- **已知缺口（本轮未修）**：Redis 缺少商品 76-85 的向量（`custom-index` num_docs=75，而 `product_index_state` 85 行全部 status=1）。这 10 个 key 在某次 Redis 数据丢失后消失，而它们的内容哈希未变，导致 `selectNeedReindex` 永远不重写它们。临时修法：删除这 10 行索引状态后重启应用自动重建。
 
 ## 十、搜索缓存设计决策（已与代码对齐）
 
