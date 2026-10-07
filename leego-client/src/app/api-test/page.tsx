@@ -35,7 +35,6 @@ import {
   refreshToken,
   logout as apiLogout
 } from "@/lib/api";
-import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 
 interface TestResult {
@@ -45,7 +44,6 @@ interface TestResult {
 }
 
 export default function ApiTestPage() {
-  const { user, login: authLogin, logout: authLogout } = useAuth();
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [loading, setLoading] = useState(false);
   const [testInputs, setTestInputs] = useState({
@@ -143,7 +141,6 @@ export default function ApiTestPage() {
     // 商品分析模块
     searchProducts: () => runTest(
       () => searchProducts({ 
-        userId: user?.userId.toString() || "1", 
         keyword: testInputs.keyword 
       }), 
       "商品搜索"
@@ -160,16 +157,7 @@ export default function ApiTestPage() {
     getFavoriteList: () => runTest(getFavoriteList, "获取收藏列表"),
     addFavorite: () => runTest(
       () => addFavorite({ 
-        productId: parseInt(testInputs.productId), 
-        productName: testInputs.keyword, 
-        productImage: "", 
-        productPrice: 99.99,
-        productPlatforms: [{
-          platform: "测试平台",
-          shopName: "测试店铺",
-          price: 99.99
-        }],
-        userId: user?.userId.toString() || "1" 
+        productId: parseInt(testInputs.productId, 10),
       }), 
       "添加收藏"
     ),
