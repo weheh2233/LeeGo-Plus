@@ -36,4 +36,7 @@ public class UserSearchRecord implements Serializable {
 
     /** 创建时间 */
     private LocalDateTime createdAt;
+
+    /** 最近活跃时间：搜索创建、追问完成等会刷新，用于历史列表排序 */
+    private LocalDateTime lastActiveAt;
 }

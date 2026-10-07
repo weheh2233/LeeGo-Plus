@@ -77,8 +77,9 @@ public class UserBrowseHistoryServiceImpl implements UserBrowseHistoryService {
                 .id(record.getId())
                 .userId(String.valueOf(record.getUserId()))
                 .msg(record.getKeyword())
+                .queryId(record.getQueryId())
                 .resultProductIds(record.getResultProductIds())
-                .viewedAt(record.getCreatedAt())
+                .viewedAt(record.getLastActiveAt() == null ? record.getCreatedAt() : record.getLastActiveAt())
                 .build();
     }
 }

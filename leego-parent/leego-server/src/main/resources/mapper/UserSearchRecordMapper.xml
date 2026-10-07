@@ -13,30 +13,32 @@
         <result column="index_version" property="indexVersion"/>
         <result column="ranker_version" property="rankerVersion"/>
         <result column="created_at" property="createdAt"/>
+        <result column="last_active_at" property="lastActiveAt"/>
     </resultMap>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO user_search_record (user_id, query_id, keyword, budget, result_count,
-                                         result_product_ids, index_version, ranker_version, created_at)
+                                         result_product_ids, index_version, ranker_version, created_at, last_active_at)
         VALUES (#{userId}, #{queryId}, #{keyword}, #{budget}, #{resultCount},
-                #{resultProductIds}, #{indexVersion}, #{rankerVersion}, NOW())
+                #{resultProductIds}, #{indexVersion}, #{rankerVersion}, COALESCE(#{createdAt}, NOW()),
+                COALESCE(#{lastActiveAt}, NOW()))
     </insert>
 
     <select id="selectByQueryIdAndUserId" resultMap="BaseResultMap">
         SELECT id, user_id, query_id, keyword, budget, result_count, result_product_ids,
-               index_version, ranker_version, created_at
+               index_version, ranker_version, created_at, last_active_at
         FROM user_search_record
         WHERE query_id = #{queryId} AND user_id = #{userId}
-        ORDER BY created_at DESC
+        ORDER BY last_active_at DESC, created_at DESC
         LIMIT 1
     </select>
 
     <select id="selectPageByUserId" resultMap="BaseResultMap">
         SELECT id, user_id, query_id, keyword, budget, result_count, result_product_ids,
-               index_version, ranker_version, created_at
+               index_version, ranker_version, created_at, last_active_at
         FROM user_search_record
         WHERE user_id = #{userId}
-        ORDER BY created_at DESC
+        ORDER BY last_active_at DESC, created_at DESC
         LIMIT #{offset}, #{pageSize}
     </select>
 
@@ -61,5 +63,15 @@
         DELETE FROM user_search_record
         WHERE user_id = #{userId}
     </delete>
+
+    <update id="touchLastActiveByAnalysisIdAndUserId">
+        UPDATE user_search_record usr
+        INNER JOIN product_ai_analysis paa
+            ON paa.query_id = usr.query_id
+           AND paa.user_id = usr.user_id
+        SET usr.last_active_at = NOW()
+        WHERE paa.analysis_id = #{analysisId}
+          AND usr.user_id = #{userId}
+    </update>
 
 </mapper>
