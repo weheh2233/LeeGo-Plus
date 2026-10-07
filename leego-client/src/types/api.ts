@@ -38,6 +38,7 @@ export interface UserInfo {
   phone?: string;
   email?: string;
   avatarUrl?: string;
+  avatar?: string;
   gender?: number;
   role?: number;
   status?: number;
@@ -68,7 +69,7 @@ export interface RefreshTokenRequest {
 // 刷新Token响应
 export interface RefreshTokenResponse {
   accessToken: string;
-  refreshToken: string;
+  refreshToken?: string;
   expiresIn: number;
 }
 
@@ -146,11 +147,13 @@ export interface Product {
 }
 
 // 商品搜索请求
+// 身份由 JWT 提供，预算由搜索会话记录，请求体不再携带 userId / gender。
 export interface ProductSearchRequest {
-  userId: string;
   keyword: string;
   budget?: number;
-  gender?: string;
+  queryId?: string;
+  pageNum?: number;
+  pageSize?: number;
 }
 
 // 商品搜索响应
@@ -172,6 +175,7 @@ export interface ProductAnalyzeRequest {
 // AI分析响应
 export interface ProductAnalyzeResponse {
   analysisId: string;
+  queryId?: string;
   productId: number;
   productName: string;
   brand?: string;
@@ -248,6 +252,47 @@ export interface AnalysisSessionHistory {
   nextCursor?: number | null;
 }
 
+export interface RecommendationPlatformPrice {
+  platform: string;
+  shopName: string;
+  price?: number | null;
+  updatedAt?: string | null;
+}
+
+export interface ProductRecommendationCard {
+  productId: number;
+  name: string;
+  img?: string | null;
+  tag?: string | null;
+  matchReasons?: string[];
+  platforms?: RecommendationPlatformPrice[];
+  reason?: string | null;
+  matchedConditions?: string[];
+  missingInformation?: string[];
+}
+
+export interface RecommendationContext {
+  schemaVersion?: number;
+  queryText?: string | null;
+  category?: { value?: string | null; source?: string | null } | null;
+  budget?: { min?: number | null; max?: number | null; source?: string | null } | null;
+  useCases?: string[];
+  mustHave?: string[];
+  preferences?: string[];
+  exclude?: string[];
+  assumptions?: string[];
+  missingFields?: string[];
+}
+
+export interface ProductRecommendationPayload {
+  responseKind?: string | null;
+  contextVersion?: number;
+  recommendationContext?: RecommendationContext | null;
+  assumptions?: string[];
+  missingInformation?: string[];
+  recommendations: ProductRecommendationCard[];
+}
+
 // ============================================
 // 用户行为模块
 // ============================================
@@ -268,11 +313,6 @@ export interface FavoriteItem {
 // 新增收藏请求
 export interface AddFavoriteRequest {
   productId: number;
-  productName: string;
-  productPrice: number;
-  productImage: string;
-  productPlatforms: PlatformPrice[];  // 商品在各平台的价格信息列表
-  userId: string;
 }
 
 // 浏览历史项
@@ -281,6 +321,7 @@ export interface HistoryItem {
   historyId?: number;  // 兼容旧代码
   userId: string;
   msg: string;
+  queryId?: string;
   resultProductIds?: string;  // 后端返回的字段
   viewedAt: string;
 }
