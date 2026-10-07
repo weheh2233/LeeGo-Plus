@@ -15,6 +15,8 @@ public class RedisMemoryConfig {
     private int port;
     @Value("${spring.data.redis.password:}")
     private String password;
+    @Value("${spring.data.redis.database:0}")
+    private int database;
 
     /**
      * Redis 聊天记忆仓库
@@ -27,6 +29,7 @@ public class RedisMemoryConfig {
                 .host(host)
                 .port(port)
                 .password(pwd)
+                .database(database)
                 .build();
     }
 
