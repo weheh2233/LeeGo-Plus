@@ -7,7 +7,7 @@ services:
     container_name: leego-mysql
     restart: "no"
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-1234}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先在 .env 中设置 MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-leego}
       TZ: Asia/Shanghai
     ports:
@@ -24,7 +24,7 @@ services:
     networks:
       - leego-network
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-1234}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:?}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -36,7 +36,7 @@ services:
     container_name: leego-redis
     restart: "no"
     environment:
-      REDIS_ARGS: "--requirepass ${REDIS_PASSWORD:-123456}"
+      REDIS_ARGS: "--requirepass ${REDIS_PASSWORD:?请先在 .env 中设置 REDIS_PASSWORD}"
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -44,11 +44,37 @@ services:
     networks:
       - leego-network
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-123456}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # Elasticsearch keyword/BM25 search service
+  elasticsearch:
+    image: leego-elasticsearch:8.18.8-ik
+    build:
+      context: .
+      dockerfile: Dockerfile.elasticsearch
+    container_name: leego-elasticsearch
+    restart: "no"
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.enrollment.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "${ELASTICSEARCH_PORT:-9200}:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    networks:
+      - leego-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   # 后端 Spring Boot 应用
   backend:
@@ -61,11 +87,13 @@ services:
       # 数据库配置
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/leego?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:-1234}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
       # Redis 配置
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-123456}
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      # Elasticsearch 配置
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
       # AI API Key（从环境变量或 .env 文件读取）
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
@@ -77,6 +105,8 @@ services:
       mysql:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
     networks:
       - leego-network
@@ -121,6 +151,8 @@ volumes:
   mysql-data:
     driver: local
   redis-data:
+    driver: local
+  elasticsearch-data:
     driver: local
   backend-logs:
     driver: local
