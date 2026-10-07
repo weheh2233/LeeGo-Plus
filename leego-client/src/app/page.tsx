@@ -16,32 +16,11 @@ import {
     Shield,
     DollarSign,
     TrendingUp,
-    Camera,
-    ArrowRight,
     Zap,
-    ChevronRight,
-    Upload,
-    X,
     DollarSign as Budget,
-    CheckCircle2,
 } from "lucide-react";
 
 import { cn, getPlatformColor, getPlatformName } from "@/lib/utils";
-import { searchProducts } from "@/lib/api";
-import { useAuth } from "@/contexts/AuthContext";
-
-interface Product {
-    name: string;
-    img?: string;
-    tag?: string;
-    platforms: PlatformPrice[];
-}
-
-interface PlatformPrice {
-    platform: string;
-    shopName: string;
-    price: number;
-}
 
 const hotSearchKeywords = ["篮球鞋", "跑鞋", "运动服", "户外装备", "健身器材"];
 const hotKeywords = ["iPhone 15", "笔记本电脑", "运动鞋", "护肤品套装", "平板电脑", "智能手表"];
@@ -82,13 +61,9 @@ const features = [{
 export default function HomePage() {
     const router = useRouter();
     const [keyword, setKeyword] = useState("");
-    const [searchType, setSearchType] = useState<"keyword" | "image" | "budget">("keyword");
+    const [searchType, setSearchType] = useState<"keyword" | "budget">("keyword");
     const [isSearchFocused, setIsSearchFocused] = useState(false);
-    const [selectedImage, setSelectedImage] = useState<string | null>(null);
-    const [imageFile, setImageFile] = useState<File | null>(null);
     const [showSuggestions, setShowSuggestions] = useState(false);
-    const [budgetMin, setBudgetMin] = useState<string>("");
-    const [budgetMax, setBudgetMax] = useState<string>("");
     const [showBudgetInput, setShowBudgetInput] = useState(false);
     const [budgetAmount, setBudgetAmount] = useState("");
 
@@ -102,8 +77,6 @@ export default function HomePage() {
             } else {
                 toast.error("请输入搜索关键词");
             }
-        } else if (searchType === "image") {
-            toast.error("图片搜索功能暂未实现");
         } else if (searchType === "budget") {
             if (keyword.trim()) {
                 // 构建查询参数，包含预算信息
@@ -121,22 +94,11 @@ export default function HomePage() {
         }
     };
 
-    // 移除处理搜索建议点击的函数，因为我们不再显示它们
-    // const handleSuggestionClick = (product: Product) => {
-    //     router.push(`/analyze?productData=${encodeURIComponent(JSON.stringify([product]))}`);
-    //     setShowSuggestions(false);
-    // };
-
     const handleHotKeywordClick = (kw: string) => {
         setKeyword(kw);
         router.push(`/search?keyword=${encodeURIComponent(kw)}`);
         setShowSuggestions(false);
     };
-
-    // 移除获取商品最低价格的函数，因为我们不再显示搜索建议
-    // const getMinPrice = (platforms: PlatformPrice[]) => {
-    //     return Math.min(...platforms.map(p => p.price));
-    // };
 
     return (
         <MainLayout>
@@ -184,7 +146,7 @@ export default function HomePage() {
                                             <Tabs
                                                 value={searchType}
                                                 onValueChange={v => {
-                                                    setSearchType(v as "keyword" | "image" | "budget");
+                                                    setSearchType(v as "keyword" | "budget");
                                                     setShowBudgetInput(v === "budget");
                                                 }}
                                                 className="w-auto">
@@ -196,14 +158,6 @@ export default function HomePage() {
                                                                 searchType === "keyword" && "bg-white dark:bg-slate-700 shadow-sm"
                                                             )}>
                                                             <Search className="w-4 h-4 mr-1.5" />关键词
-                                                                                                                                                                                              </TabsTrigger>
-                                                        <TabsTrigger
-                                                            value="image"
-                                                            className={cn(
-                                                                "h-8 px-4 text-sm font-medium rounded-lg transition-all",
-                                                                searchType === "image" && "bg-white dark:bg-slate-700 shadow-sm"
-                                                            )}>
-                                                            <Camera className="w-4 h-4 mr-1.5" />图片
                                                                                                                                                                                               </TabsTrigger>
                                                         <TabsTrigger
                                                             value="budget"
@@ -241,7 +195,11 @@ export default function HomePage() {
                                                         placeholder="输入商品名称、品牌或型号..."
                                                         value={keyword}
                                                         onChange={e => setKeyword(e.target.value)}
-                                                        onFocus={() => setShowSuggestions(true)}
+                                                        onFocus={() => {
+                                                            setIsSearchFocused(true);
+                                                            setShowSuggestions(true);
+                                                        }}
+                                                        onBlur={() => setIsSearchFocused(false)}
                                                         className="h-12 pl-12 pr-4 text-base border-0 focus-visible:ring-0 bg-transparent flex-grow" />
                                                     {}
                                                     {showSuggestions && !keyword && <div
@@ -273,14 +231,14 @@ export default function HomePage() {
                                                             placeholder="输入商品名称、品牌或型号..."
                                                             value={keyword}
                                                             onChange={e => setKeyword(e.target.value)}
-                                                            onFocus={() => setShowSuggestions(true)}
+                                                            onFocus={() => {
+                                                                setIsSearchFocused(true);
+                                                                setShowSuggestions(true);
+                                                            }}
+                                                            onBlur={() => setIsSearchFocused(false)}
                                                             className="h-12 pl-12 pr-4 text-base border-0 focus-visible:ring-0 bg-transparent flex-grow" />
                                                     </div>
-                                                </> : <>
-                                                    <div className="flex items-center justify-center h-12 text-slate-500 w-full">
-                                                        图片搜索功能开发中...
-                                                    </div>
-                                                </>}
+                                                </> : null}
                                             </div>
                                             {}
                                             <Button
@@ -391,8 +349,10 @@ export default function HomePage() {
                                                                                                 </p>
                         <Button
                             size="lg"
-                            asChild
+                            onClick={() => router.push('/search?keyword=热门商品')}
                             className="bg-white text-[#1677ff] hover:bg-blue-50 shadow-xl hover:shadow-2xl transition-all">
+                            <Search className="mr-2 h-4 w-4" />
+                            立即搜索
                         </Button>
                     </div>
                 </div>
