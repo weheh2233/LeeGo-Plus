@@ -96,7 +96,6 @@ services:
       SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
       # AI API Key（从环境变量或 .env 文件读取）
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
       # JVM 参数
       JAVA_OPTS: -Xms512m -Xmx1024m -XX:+UseG1GC
     ports:
