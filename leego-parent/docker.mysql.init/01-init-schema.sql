@@ -96,13 +96,15 @@ CREATE TABLE IF NOT EXISTS `user_search_record` (
     `budget` DECIMAL(10,2) COMMENT '用户预算',
     `result_count` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '返回结果数量',
     `result_product_ids` VARCHAR(2000) COMMENT '返回的商品ID列表(逗号分隔)',
-    `index_version` VARCHAR(20) COMMENT '检索索引版本',
-    `ranker_version` VARCHAR(20) COMMENT '业务重排版本',
+    `index_version` VARCHAR(64) COMMENT '检索索引版本',
+    `ranker_version` VARCHAR(64) COMMENT '业务重排版本',
     `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '搜索时间',
+    `last_active_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '最近活跃时间',
     INDEX `idx_user` (`user_id`),
     INDEX `idx_query` (`query_id`),
     INDEX `idx_keyword` (`keyword`),
-    INDEX `idx_created_at` (`created_at`)
+    INDEX `idx_created_at` (`created_at`),
+    INDEX `idx_user_last_active` (`user_id`, `last_active_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户搜索记录表';
 
 -- -----------------------------------------------------
