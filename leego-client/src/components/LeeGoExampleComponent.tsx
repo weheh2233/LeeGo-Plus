@@ -41,7 +41,7 @@ const LeeGoExampleComponent: React.FC = () => {
         password: loginForm.password,
       });
       
-      if (response.code === 0 && response.data) { // 假设成功码是0
+      if (response.code === 200 && response.data) {
         setIsLoggedIn(true);
         setUserId(response.data.userInfo.userId.toString());
         // 存储token到localStorage
@@ -67,7 +67,6 @@ const LeeGoExampleComponent: React.FC = () => {
     try {
       // 使用实际的API函数而不是ApiService
       const response = await searchProducts({
-        userId: '123',
         keyword: searchKeyword, // 修复：使用正确的状态变量名
       });
 
@@ -88,18 +87,9 @@ const LeeGoExampleComponent: React.FC = () => {
       // 使用实际的API函数而不是ApiService
       const result = await addFavorite({
         productId: product.productId,
-        productName: product.name,
-        productImage: product.image,
-        productPrice: product.price || 99.99,
-        productPlatforms: product.platforms || [{
-          platform: "默认平台",
-          shopName: "默认店铺",
-          price: product.price || 99.99
-        }],
-        userId: '123'  // 添加缺失的userId参数
       });
       
-      if (result.code === 0) { // 假设成功码是0
+      if (result.code === 200) {
         alert('已添加到收藏');
       } else {
         alert(result.message || '添加收藏失败');
