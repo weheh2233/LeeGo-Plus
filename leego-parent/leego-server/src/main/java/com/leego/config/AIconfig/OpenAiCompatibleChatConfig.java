@@ -18,8 +18,8 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * OpenAI 兼容协议的聊天模型配置。
- * 首页聊天走 DeepSeek 官方 API；商品深度分析走 A6API。
- * DashScope 仅继续承担当前的 Embedding 与向量检索职责。
+ * 首页聊天与商品深度分析走阿里云百炼 DashScope（OpenAI 兼容协议）。
+ * Embedding 与向量检索也走 DashScope（text-embedding-v4）。
  */
 @Configuration
 public class OpenAiCompatibleChatConfig {
@@ -42,14 +42,20 @@ public class OpenAiCompatibleChatConfig {
     @Value("${leego.ai.analysis.model}")
     private String analysisModelName;
 
+    @Value("${leego.ai.home-chat.completions-path:/v1/chat/completions}")
+    private String homeChatCompletionsPath;
+
+    @Value("${leego.ai.analysis.completions-path:/v1/chat/completions}")
+    private String analysisCompletionsPath;
+
     @Bean("homeChatModel")
     public ChatModel homeChatModel(ObservationRegistry observationRegistry) {
-        return createChatModel(homeChatBaseUrl, homeChatApiKey, homeChatModelName, 0.7, observationRegistry);
+        return createChatModel(homeChatBaseUrl, homeChatApiKey, homeChatModelName, homeChatCompletionsPath, 0.7, observationRegistry);
     }
 
     @Bean("analysisChatModel")
     public ChatModel analysisChatModel(ObservationRegistry observationRegistry) {
-        return createChatModel(analysisBaseUrl, analysisApiKey, analysisModelName, 0.2, observationRegistry);
+        return createChatModel(analysisBaseUrl, analysisApiKey, analysisModelName, analysisCompletionsPath, 0.2, observationRegistry);
     }
 
     @Bean("analysisSessionChatMemory")
@@ -92,17 +98,22 @@ public class OpenAiCompatibleChatConfig {
             String baseUrl,
             String apiKey,
             String model,
+            String completionsPath,
             double temperature,
             ObservationRegistry observationRegistry
     ) {
         String normalizedApiKey = apiKey == null ? "" : apiKey.trim();
-        if (!normalizedApiKey.startsWith("sk-")) {
-            throw new IllegalStateException("DeepSeek API Key 未配置或格式错误，应为 sk- 开头且不要包含 Bearer 前缀");
+        if (normalizedApiKey.isEmpty()) {
+            throw new IllegalStateException("LLM API Key 未配置，请在 application-local.yml 或 .env 中填写（如 DASHSCOPE_API_KEY）");
+        }
+        if (normalizedApiKey.toLowerCase().startsWith("bearer ")) {
+            throw new IllegalStateException("LLM API Key 格式错误，不要包含 Bearer 前缀");
         }
 
         OpenAiApi api = OpenAiApi.builder()
                 .baseUrl(baseUrl)
                 .apiKey(normalizedApiKey)
+                .completionsPath(completionsPath)
                 .build();
 
         OpenAiChatOptions options = OpenAiChatOptions.builder()
