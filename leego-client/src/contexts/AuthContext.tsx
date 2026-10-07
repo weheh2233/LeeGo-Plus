@@ -8,7 +8,7 @@ import {
   UserInfo, 
 } from '@/types/api';
 import { login, getProfile, refreshToken, logout } from '@/lib/api';
-import { TOKEN_KEY, REFRESH_TOKEN_KEY, USER_INFO_KEY } from '@/config/api';
+import { RESULT_CODE, TOKEN_KEY, REFRESH_TOKEN_KEY, USER_INFO_KEY } from '@/config/api';
 
 interface AuthContextType {
   user: UserInfo | null;
@@ -29,46 +29,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   // 清除登录状态
-  const clearAuth = () => {
+  const clearAuth = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_INFO_KEY);
     setUser(null);
-  };
+  }, []);
 
   // 刷新访问令牌
-  const refreshAccessToken = async (): Promise<boolean> => {
+  const refreshAccessToken = useCallback(async (): Promise<boolean> => {
     const refresh = localStorage.getItem(REFRESH_TOKEN_KEY);
     if (!refresh || refresh.trim() === '') {
-      console.error('没有可用的刷新令牌');
       return false;
     }
 
     try {
       const refreshResponse = await refreshToken({ refreshToken: refresh });
-      if ((refreshResponse.code === 0 || refreshResponse.code === 200) && refreshResponse.data) {
+      if (refreshResponse.code === RESULT_CODE.SUCCESS && refreshResponse.data) {
         localStorage.setItem(TOKEN_KEY, refreshResponse.data.accessToken);
-        localStorage.setItem(REFRESH_TOKEN_KEY, refreshResponse.data.refreshToken);
+        if (refreshResponse.data.refreshToken) {
+          localStorage.setItem(REFRESH_TOKEN_KEY, refreshResponse.data.refreshToken);
+        }
         
         // 获取最新的用户信息
         const profileResponse = await getProfile();
-        if (profileResponse.code === 0 || profileResponse.code === 200) {
+        if (profileResponse.code === RESULT_CODE.SUCCESS && profileResponse.data) {
           setUser(profileResponse.data);
           localStorage.setItem(USER_INFO_KEY, JSON.stringify(profileResponse.data));
           return true;
-        } else {
-          console.error('刷新令牌后获取用户信息失败:', profileResponse.message);
-          return false;
         }
-      } else {
-        console.error('刷新令牌失败:', refreshResponse.message);
         return false;
       }
     } catch (error) {
-      console.error('刷新令牌时发生错误:', error);
+      console.warn('刷新登录状态失败，将保持未登录或稍后重试:', error);
       return false;
     }
-  };
+    return false;
+  }, []);
 
   // 初始化时检查登录状态
   const checkAuth = useCallback(async () => {
@@ -80,39 +77,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         // 尝试获取最新用户信息
         const response = await getProfile();
-        if (response.code === 0 || response.code === 200) {
+        if (response.code === RESULT_CODE.SUCCESS) {
           setUser(response.data);
           localStorage.setItem(USER_INFO_KEY, JSON.stringify(response.data));
         } else {
-          console.log('获取用户信息失败，尝试刷新令牌:', response.message);
-          // Token失效，尝试刷新
-          const refresh = localStorage.getItem(REFRESH_TOKEN_KEY);
-          if (refresh && refresh.trim() !== '') {
-            const refreshResponse = await refreshToken({ refreshToken: refresh });
-            if ((refreshResponse.code === 0 || refreshResponse.code === 200) && refreshResponse.data) {
-              localStorage.setItem(TOKEN_KEY, refreshResponse.data.accessToken);
-              localStorage.setItem(REFRESH_TOKEN_KEY, refreshResponse.data.refreshToken);
-              const profileResponse = await getProfile();
-              if (profileResponse.code === 0 || profileResponse.code === 200) {
-                setUser(profileResponse.data);
-                localStorage.setItem(USER_INFO_KEY, JSON.stringify(profileResponse.data));
-              } else {
-                console.error('刷新令牌后获取用户信息仍失败:', profileResponse.message);
-                // 获取用户信息失败，清除认证状态
-                clearAuth();
-              }
-            } else {
-              console.error('刷新令牌失败:', refreshResponse.message);
-              // 刷新失败，清除登录状态
-              clearAuth();
-            }
-          } else {
-            console.error('没有可用的刷新令牌');
+          const refreshed = await refreshAccessToken();
+          if (!refreshed) {
             clearAuth();
           }
         }
       } catch (error) {
-        console.error('认证检查失败:', error);
         // 如果是网络错误或其他非认证错误，可以考虑保留当前状态一段时间
         if (error instanceof Error && error.message.includes('Token已过期')) {
           // 确实是认证问题，清除登录状态
@@ -125,11 +99,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } else {
-      console.log('没有找到有效的token或用户信息，清除认证状态');
       clearAuth();
     }
     setIsLoading(false);
-  }, []);
+  }, [clearAuth, refreshAccessToken]);
 
   // 登录
   const handleLogin = async (loginData: LoginRequest) => {
@@ -137,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // 调用API进行登录
       const response = await login(loginData);
       // 修改成功码判断，兼容常见的成功状态码
-      if (response.code === 0 || response.code === 200) {
+      if (response.code === RESULT_CODE.SUCCESS) {
         const { accessToken, refreshToken: rt, userInfo } = response.data;
         localStorage.setItem(TOKEN_KEY, accessToken);
         localStorage.setItem(REFRESH_TOKEN_KEY, rt);

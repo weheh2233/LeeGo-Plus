@@ -2,6 +2,15 @@
 // API 配置
 // ============================================
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+// 与后端 com.leego.constant.ResultCode 保持一致。
+export const RESULT_CODE = {
+  SUCCESS: 200,
+  BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  SERVER_ERROR: 500,
+} as const;
 export const REQUEST_TIMEOUT = 30000; // 30秒超时，增加以适应较慢的请求
 export const DEFAULT_TIMEOUT = 10000; // 默认10秒超时
 export const ANALYZE_TIMEOUT = 60000; // 分析类请求60秒超时
