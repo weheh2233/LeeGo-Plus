@@ -11,6 +11,8 @@ import { getHistoryList, removeHistory, clearAllHistory } from "@/lib/api";
 import { HistoryItem, PageResult } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import { HoverPreview } from "@/components/ui/hover-preview";
+import { RESULT_CODE } from '@/config/api';
 
 export default function HistoryPage() {
   const router = useRouter();
@@ -35,7 +37,7 @@ export default function HistoryPage() {
     try {
       const response = await getHistoryList(pageNum, pagination.pageSize);
 
-      if (response.code === 200) {
+      if (response.code === RESULT_CODE.SUCCESS) {
         const result = response.data; // 直接使用响应数据
         console.log("Raw history API data:", result); // 添加日志用于调试
         console.log("Keys in history result:", Object.keys(result)); // 查看实际的键
@@ -78,7 +80,7 @@ export default function HistoryPage() {
     try {
       const response = await removeHistory(historyId);
 
-      if (response.code === 200) {
+      if (response.code === RESULT_CODE.SUCCESS) {
         toast.success("已删除浏览记录");
         loadHistories(pagination.pageNum); // 重新加载当前页的历史列表
       } else {
@@ -98,7 +100,7 @@ export default function HistoryPage() {
     try {
       const response = await clearAllHistory();
 
-      if (response.code === 200) {
+      if (response.code === RESULT_CODE.SUCCESS) {
         toast.success("已清空所有浏览历史");
         loadHistories(1); // 重新加载第一页
       } else {
@@ -110,8 +112,26 @@ export default function HistoryPage() {
     }
   };
 
-  const handleSearch = (keyword: string) => {
-    router.push(`/search?keyword=${encodeURIComponent(keyword)}`);
+  const parseProductIds = (value?: string) => {
+    if (!value) return [];
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+    } catch {
+      // Older records use a comma-separated string.
+    }
+    return value.split(',').map((id) => Number(id.trim())).filter((id) => Number.isInteger(id) && id > 0);
+  };
+
+  const handleOpenHistory = (item: HistoryItem) => {
+    const productId = parseProductIds(item.resultProductIds)[0];
+    if (item.queryId && productId) {
+      router.push(`/analyze?productId=${productId}&queryId=${encodeURIComponent(item.queryId)}`);
+      return;
+    }
+    const query = new URLSearchParams({ keyword: item.msg });
+    if (item.queryId) query.set('queryId', item.queryId);
+    router.push(`/search?${query.toString()}`);
   };
 
   const goToPage = (page: number) => {
@@ -207,9 +227,11 @@ export default function HistoryPage() {
                         <div>
                           <div 
                             className="font-medium text-gray-900 cursor-pointer hover:text-[#1677ff] transition-colors"
-                            onClick={() => handleSearch(item.msg)}
+                            onClick={() => handleOpenHistory(item)}
                           >
-                            {item.msg}
+                            <HoverPreview preview={item.msg}>
+                              <span className="block max-w-[min(58vw,520px)] truncate">{item.msg}</span>
+                            </HoverPreview>
                           </div>
                           <div className="text-sm text-gray-500 flex items-center gap-1">
                             <Clock className="w-4 h-4" />
@@ -221,10 +243,10 @@ export default function HistoryPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => handleSearch(item.msg)}
+                          onClick={() => handleOpenHistory(item)}
                         >
                           <Search className="w-4 h-4 mr-1" />
-                          重新搜索
+                          打开原分析
                         </Button>
                         <Button
                           variant="outline"

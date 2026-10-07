@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Star, ShoppingCart, ExternalLink, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
-import { getFavoriteList, removeFavorite } from '@/lib/api';
+import { getFavoriteList, removeFavorite, searchProducts } from '@/lib/api';
 import { FavoriteItem, PageResult } from '@/types/api';
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import { HoverPreview } from "@/components/ui/hover-preview";
+import { RESULT_CODE } from '@/config/api';
 
 export default function FavoritesPage() {
   const router = useRouter();
@@ -41,7 +43,7 @@ export default function FavoritesPage() {
       const response = await getFavoriteList(pageNum, pagination.pageSize);
       console.log("API Response:", response);
 
-      if (response.code === 200) {
+      if (response.code === RESULT_CODE.SUCCESS) {
         const result = response.data; // 直接使用响应数据，不假设特定类型
         console.log("Full API Response:", response); // 输出整个响应
         console.log("Response Data Type:", typeof response.data);
@@ -50,7 +52,7 @@ export default function FavoritesPage() {
         // 根据实际API响应结构处理数据
         // API返回格式: { code: 200, message: "success", data: { records: [...], total: x } }
         // 所以我们需要访问 response.data.records
-        const favoritesList = response.data.records || []; // 直接从response.data访问records
+        const favoritesList = response.data?.records || response.data?.list || [];
         console.log("Favorites List from API:", favoritesList);
         
         setFavorites(favoritesList);
@@ -70,11 +72,11 @@ export default function FavoritesPage() {
     } finally {
       setLoading(false);
     }
-  }, [user, pagination.pageSize]); // 保留原始依赖
+  }, [user, pagination.pageSize]);
 
   useEffect(() => {
-    loadFavorites(1); // 每次进入页面都会尝试加载
-  }, [user]); // 只在用户变化时加载，移除loadFavorites依赖
+    loadFavorites(pagination.pageNum);
+  }, [loadFavorites, pagination.pageNum]);
 
   const handleRemoveFavorite = async (favoriteId: number) => {
     if (!user) {
@@ -86,9 +88,9 @@ export default function FavoritesPage() {
     try {
       const response = await removeFavorite(favoriteId);
 
-      if (response.code === 200) {
+      if (response.code === RESULT_CODE.SUCCESS) {
         toast.success("已取消收藏");
-        loadFavorites(pagination.pageNum); // 重新加载当前页的收藏列表
+        await loadFavorites(pagination.pageNum);
       } else {
         toast.error(response.message || "取消收藏失败");
       }
@@ -98,13 +100,28 @@ export default function FavoritesPage() {
     }
   };
 
-  const handleAnalyze = (product: FavoriteItem) => {
+  const handleAnalyze = async (product: FavoriteItem) => {
     if (!user) {
       toast.error("请先登录");
       router.push("/login");
       return;
     }
     
+    try {
+      const response = await searchProducts({
+        keyword: product.productName,
+        pageNum: 1,
+        pageSize: 20,
+      });
+      const list = response.data?.list || [];
+      const match = list.find((item) => item.productId === product.productId);
+      if (response.code === RESULT_CODE.SUCCESS && match && response.data?.queryId) {
+        router.push(`/analyze?productId=${match.productId}&queryId=${encodeURIComponent(response.data.queryId)}`);
+        return;
+      }
+    } catch (error) {
+      console.error("从收藏恢复分析失败:", error);
+    }
     router.push(`/search?keyword=${encodeURIComponent(product.productName)}`);
   };
 
@@ -194,20 +211,24 @@ export default function FavoritesPage() {
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {favorites.map((item) => (
-                <Card key={item.favoriteId} className="overflow-hidden group hover:shadow-lg transition-shadow">
-                  <div className="relative">
-                    <img
-                      src={item.mainImage || item.productImage || "/default-product.png"}
-                      alt={item.productName}
-                      className="w-full h-48 object-contain bg-gray-50 p-4"
-                      onError={(e) => {
-                        const target = e.target as HTMLImageElement;
-                        target.src = "/default-product.png";
-                      }}
-                    />
+                <Card key={item.favoriteId} className="overflow-visible group hover:shadow-lg transition-shadow">
+                  <div className="relative rounded-t-xl">
+                    <HoverPreview preview={<img src={item.mainImage || item.productImage || "/default-product.png"} alt={item.productName} className="max-h-[280px] w-[280px] rounded-lg object-contain bg-slate-50 p-3" />} className="block">
+                      <img
+                        src={item.mainImage || item.productImage || "/default-product.png"}
+                        alt={item.productName}
+                        className="h-48 w-full rounded-t-xl bg-gray-50 p-4 object-contain"
+                        onError={(e) => {
+                          const target = e.target as HTMLImageElement;
+                          target.src = "/default-product.png";
+                        }}
+                      />
+                    </HoverPreview>
                   </div>
                   <CardContent className="p-4">
-                    <h3 className="font-semibold text-gray-900 mb-2 line-clamp-2">{item.productName}</h3>
+                    <HoverPreview preview={item.productName} className="mb-2">
+                      <h3 className="font-semibold text-gray-900 line-clamp-2">{item.productName}</h3>
+                    </HoverPreview>
                     
                     {item.productPrice && (
                       <div className="flex items-center mb-2">
@@ -222,7 +243,9 @@ export default function FavoritesPage() {
                           <div key={idx} className="flex justify-between items-center text-sm">
                             <div>
                               <span className="text-gray-600">{platform.platform}</span>
-                              <p className="text-xs text-gray-500 truncate max-w-[100px]">{platform.shopName}</p>
+                              <HoverPreview preview={platform.shopName} className="max-w-[100px]">
+                                <p className="text-xs text-gray-500 truncate">{platform.shopName}</p>
+                              </HoverPreview>
                             </div>
                             <span className="font-medium">¥{platform.price}</span>
                           </div>
