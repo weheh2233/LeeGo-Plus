@@ -90,13 +90,13 @@ public class AnalysisSemanticCacheService {
                 .query(context.semanticCacheText())
                 .topK(CACHE_TOP_K)
                 .similarityThreshold(similarityThreshold)
-                .filterExpression(buildFilter(context, earliestEpoch))//过滤
+
                 .build();
 
         try {
             for (Document document : cacheVectorStore.similaritySearch(request)) {
                 String analysisId = metadataString(document, "analysisId");
-                if (analysisId == null) {
+                if (analysisId == null || !matchesCacheFilter(document, context, earliestEpoch)) {
                     continue;
                 }
                 ProductAiAnalysis snapshot = analysisMapper.selectByAnalysisId(analysisId);
@@ -177,6 +177,26 @@ public class AnalysisSemanticCacheService {
 
     public String scoringVersion() {
         return scoringVersion;
+    }
+
+    /**
+     * 与 buildFilter 等价的 Java 侧过滤：KNN 检索不携带 filter（绕开 Spring AI
+     * 1.1.4 将复合 filter 与 KNN 拼接导致 RediSearch 语法错误的问题），
+     * 返回后在此按同一组条件精确过滤。
+     */
+    private boolean matchesCacheFilter(
+            Document document,
+            AnalysisContext context,
+            long earliestEpoch
+    ) {
+        return metadataLong(document, "productId") == context.productId()
+                && context.budgetBucket().equals(metadataString(document, "budgetBucket"))
+                && promptVersion.equals(metadataString(document, "promptVersion"))
+                && scoringVersion.equals(metadataString(document, "scoringVersion"))
+                && evidenceIndexVersion.equals(metadataString(document, "evidenceIndexVersion"))
+                && context.contentVersion().equals(metadataString(document, "contentVersion"))
+                && context.priceVersion().equals(metadataString(document, "priceVersion"))
+                && metadataLong(document, "createdAtEpoch") >= earliestEpoch;
     }
 
     private String buildFilter(AnalysisContext context, long earliestEpoch) {

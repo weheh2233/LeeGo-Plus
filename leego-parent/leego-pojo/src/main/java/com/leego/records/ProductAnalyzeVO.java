@@ -27,6 +27,9 @@ public class ProductAnalyzeVO {
     /** 当前用户本次分析的新ID；缓存命中也会生成新ID */
     private String analysisId;
 
+    /** 生成本次分析所关联的搜索上下文ID */
+    private String queryId;
+
     /** 商品ID */
     private Long productId;
 
