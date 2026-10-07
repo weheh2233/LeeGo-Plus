@@ -67,8 +67,9 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: 'API path is required' }, { status: 400 });
     }
     
-    // 从请求体中获取数据
-    const body = await request.json();
+    // 会话创建接口允许空请求体，不能强制调用 request.json()
+    const rawBody = await request.text();
+    const body = rawBody.trim() ? JSON.parse(rawBody) : undefined;
     
     // 构建后端API URL
     const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
         'Content-Type': 'application/json',
         ...(authHeader && { 'Authorization': authHeader })
       },
-      body: JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     
     if (!response.ok) {
