@@ -47,7 +47,8 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_PORT:3308}/leego?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true}
     username: ${SPRING_DATASOURCE_USERNAME:root}
-    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_ROOT_PASSWORD:1234}}
+    # 密码不再提供明文兜底：由 application-local.yml（已 gitignore）或环境变量提供。
+    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_ROOT_PASSWORD}}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   ai:
@@ -66,8 +67,8 @@ spring:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:${REDIS_PORT:6380}}
-      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:123456}}
-      database: ${SPRING_DATA_REDIS_DATABASE:7}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD}}
+      database: ${SPRING_DATA_REDIS_DATABASE:0}
       timeout: 3000ms
       lettuce:
         pool:
@@ -75,6 +76,13 @@ spring:
           max-idle: 8
           min-idle: 0
           max-wait: -1ms
+
+  elasticsearch:
+    uris: ${SPRING_ELASTICSEARCH_URIS:http://localhost:9200}
+    username: ${SPRING_ELASTICSEARCH_USERNAME:}
+    password: ${SPRING_ELASTICSEARCH_PASSWORD:}
+    connection-timeout: ${SPRING_ELASTICSEARCH_CONNECTION_TIMEOUT:2s}
+    socket-timeout: ${SPRING_ELASTICSEARCH_SOCKET_TIMEOUT:5s}
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
@@ -89,6 +97,11 @@ leego:
     token-name: ${JWT_TOKEN_NAME:Authorization}
   rag:
     index-version: product-index-v1
+    keyword-read-alias: product-keyword-read
+    keyword-index-name: product-keyword-v1
+    keyword-index-version: product-keyword-v1
+    keyword-sync:
+      enabled: ${LEGO_KEYWORD_SYNC_ENABLED:true}
     vector-threshold: ${LEGO_VECTOR_THRESHOLD:0.68}
     search-cache:
       enabled: true
@@ -96,14 +109,14 @@ leego:
   ai:
     # Key 仅写入本机 application-local.yml；该文件已被 Git 忽略。
     home-chat:
-      base-url: https://api.deepseek.com
-      api-key: ${DEEPSEEK_API_KEY:}
-      model: deepseek-v4-flash
+      base-url: https://dashscope.aliyuncs.com/compatible-mode
+      api-key: ${DASHSCOPE_API_KEY:}
+      model: qwen3.7-flash
     analysis:
-      # OpenAiApi 会自动拼接 /v1/chat/completions，因此不要在这里附加 /v1。
-      base-url: https://api.deepseek.com
-      api-key: ${DEEPSEEK_API_KEY:}
-      model: deepseek-v4-flash
+      # DashScope OpenAI 兼容路径为 /compatible-mode/v1/chat/completions（OpenAiApi 默认拼接 /v1）。
+      base-url: https://dashscope.aliyuncs.com/compatible-mode
+      api-key: ${DASHSCOPE_API_KEY:}
+      model: qwen3.7-flash
   analysis:
     prompt-version: product-analysis-agent-v2
     scoring-version: ligou-umw-v1
