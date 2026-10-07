@@ -1,12 +1,23 @@
 package com.leego.service.impl;
 
 import com.leego.dto.AnalysisSessionMessageRequest;
+import com.leego.analysis.session.AnalysisSessionAction;
+import com.leego.analysis.session.AnalysisSessionAgentTools;
+import com.leego.analysis.session.AnalysisSessionAgentToolsFactory;
+import com.leego.analysis.session.AnalysisSessionRoundResolver;
+import com.leego.analysis.session.AnalysisSessionState;
+import com.leego.analysis.session.AnalysisSessionTurnContext;
+import com.leego.analysis.session.AnalysisSessionTurnContextFactory;
+import com.leego.analysis.session.AnalysisSessionUserMessageMetadataCodec;
+import com.leego.analysis.session.AnalysisSessionTurnSnapshot;
 import com.leego.entity.AnalysisSession;
 import com.leego.entity.AnalysisSessionMessage;
+import com.leego.entity.Product;
 import com.leego.entity.ProductAiAnalysis;
 import com.leego.mapper.AnalysisSessionMapper;
 import com.leego.mapper.AnalysisSessionMessageMapper;
 import com.leego.mapper.ProductAiAnalysisMapper;
+import com.leego.mapper.ProductMapper;
 import com.leego.records.AnalysisSessionHistoryVO;
 import com.leego.records.AnalysisSessionMessageVO;
 import com.leego.records.AnalysisSessionVO;
@@ -16,7 +27,9 @@ import com.leego.service.VipPermissionService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -54,9 +67,15 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
     private final AnalysisSessionMapper sessionMapper;
     private final AnalysisSessionMessageMapper messageMapper;
     private final ProductAiAnalysisMapper analysisMapper;
+    private final ProductMapper productMapper;
     private final VipPermissionService vipPermissionService;
     private final ChatClient analysisSessionChatClient;
     private final ChatMemory analysisSessionChatMemory;
+    private final AnalysisSessionTurnContextFactory turnContextFactory;
+    private final AnalysisSessionRoundResolver roundResolver;
+    private final AnalysisSessionAgentToolsFactory agentToolsFactory;
+    private final AnalysisSessionUserMessageMetadataCodec userMessageMetadataCodec;
+    private final AnalysisSessionTurnPersistenceService turnPersistenceService;
     private final Resource promptResource;
     private final long sseTimeoutMillis;//sse超时时间断开
     private final long heartbeatIntervalMillis;//心跳时间
@@ -68,9 +87,15 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             AnalysisSessionMapper sessionMapper,
             AnalysisSessionMessageMapper messageMapper,
             ProductAiAnalysisMapper analysisMapper,
+            ProductMapper productMapper,
             VipPermissionService vipPermissionService,
             @Qualifier("analysisSessionChatClient") ChatClient analysisSessionChatClient,
             @Qualifier("analysisSessionChatMemory") ChatMemory analysisSessionChatMemory,
+            AnalysisSessionTurnContextFactory turnContextFactory,
+            AnalysisSessionRoundResolver roundResolver,
+            AnalysisSessionAgentToolsFactory agentToolsFactory,
+            AnalysisSessionUserMessageMetadataCodec userMessageMetadataCodec,
+            AnalysisSessionTurnPersistenceService turnPersistenceService,
             @Value("classpath:AI_prompts/analysis-session-prompt.txt") Resource promptResource,
             @Value("${leego.analysis.session.sse-timeout-millis:180000}") long sseTimeoutMillis,
             @Value("${leego.analysis.session.heartbeat-interval-millis:15000}") long heartbeatIntervalMillis,
@@ -81,9 +106,15 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         this.sessionMapper = sessionMapper;
         this.messageMapper = messageMapper;
         this.analysisMapper = analysisMapper;
+        this.productMapper = productMapper;
         this.vipPermissionService = vipPermissionService;
         this.analysisSessionChatClient = analysisSessionChatClient;
         this.analysisSessionChatMemory = analysisSessionChatMemory;
+        this.turnContextFactory = turnContextFactory;
+        this.roundResolver = roundResolver;
+        this.agentToolsFactory = agentToolsFactory;
+        this.userMessageMetadataCodec = userMessageMetadataCodec;
+        this.turnPersistenceService = turnPersistenceService;
         this.promptResource = promptResource;
         this.sseTimeoutMillis = Math.max(30_000L, sseTimeoutMillis);
         this.heartbeatIntervalMillis = Math.max(1_000L, heartbeatIntervalMillis);
@@ -108,12 +139,21 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
 
         AnalysisSession session = sessionMapper.selectByUserIdAndAnalysisId(userId, analysis.getAnalysisId());
         if (session == null) {
+            // 每次打开分析页都会生成新的 analysisId，但同一「用户+商品+搜索」应复用同一会话，
+            // 否则从历史/原页面反复进入时永远新建空会话，历史追问无法恢复。
+            session = sessionMapper.selectByProductQueryUser(
+                    userId, analysis.getProductId(), analysis.getQueryId());
+            log.info("VIP追问按商品上下文复用会话: userId={}, productId={}, queryId={}, sessionId={}",
+                    userId, analysis.getProductId(), analysis.getQueryId(),
+                    session == null ? null : session.getSessionId());
+        }
+        if (session == null) {
             vipPermissionService.requireVip(userId);
             AnalysisSession created = new AnalysisSession();
             created.setSessionId(newBusinessId("as_"));
             created.setAnalysisId(analysis.getAnalysisId());
             created.setUserId(userId);
-            created.setState("ANALYSIS_QA");
+            created.setState(AnalysisSessionState.ANALYSIS_QA.name());
             created.setRecommendationContext("{}");
             created.setRoundCount(0);
             created.setUserMessageCount(0);
@@ -165,12 +205,12 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
     public SseEmitter send(Long userId, String sessionId, AnalysisSessionMessageRequest request) {
         requireLogin(userId);
         vipPermissionService.requireVip(userId);
-        if (request == null || request.getContent() == null || request.getContent().isBlank()) {
-            throw new IllegalArgumentException("消息内容不能为空");
+        if (request == null) {
+            throw new IllegalArgumentException("消息请求不能为空");
         }
-        if (request.getContent().length() > 200) {
-            throw new IllegalArgumentException("消息内容不能超过200字");
-        }
+        AnalysisSessionAction requestAction = parseAction(request.getAction());
+        String requestContent = normalizeRequestContent(request.getContent(), requestAction);
+
         if (request.getClientRequestId() == null || request.getClientRequestId().isBlank()) {
             throw new IllegalArgumentException("客户端请求ID不能为空");
         }
@@ -184,8 +224,15 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
                 session.getId(), request.getClientRequestId(), "USER");
         AnalysisSessionMessage existingAssistant = messageMapper.selectByClientRequestIdAndRole(
                 session.getId(), request.getClientRequestId(), "ASSISTANT");
-        if (userMessage != null && !request.getContent().trim().equals(userMessage.getContent())) {
-            throw new IllegalStateException("同一客户端请求ID不能对应不同消息内容");
+        if (userMessage != null) {
+            if (!requestContent.equals(userMessage.getContent())) {
+                throw new IllegalStateException("同一客户端请求ID不能对应不同消息内容");
+            }
+            AnalysisSessionAction persistedAction =
+                    userMessageMetadataCodec.readAction(userMessage.getPayloadJson());
+            if (persistedAction != requestAction) {
+                throw new IllegalStateException("同一客户端请求ID不能对应不同消息动作");
+            }
         }
         if (existingAssistant != null && !"FAILED".equals(existingAssistant.getStatus())) {
             return replay(existingAssistant);
@@ -201,7 +248,8 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
 
         if (userMessage == null) {
             userMessage = newMessage(session.getId(), request.getClientRequestId(), "USER", "COMPLETED");
-            userMessage.setContent(request.getContent().trim());
+            userMessage.setContent(requestContent);
+            userMessage.setPayloadJson(userMessageMetadataCodec.write(requestAction));
             messageMapper.insert(userMessage);
             if (sessionMapper.incrementUserMessageCount(session.getId()) != 1) {
                 throw new IllegalStateException("本次分析已达到30条追问上限，请重新发起商品分析");
@@ -218,18 +266,29 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             assistantMessage = existingAssistant;
             assistantMessage.setContent("");
             assistantMessage.setMessageType("TEXT");
+            assistantMessage.setPayloadJson(null);
+            assistantMessage.setUsedEvidenceIds(null);
+            assistantMessage.setToolSummary(null);
             assistantMessage.setStatus("GENERATING");
             messageMapper.updateResult(assistantMessage);
         }
 
         ProductAiAnalysis analysis = requireOwnedAnalysis(userId, session.getAnalysisId());
+        Product currentProduct = productMapper.selectById(analysis.getProductId());
+        if (currentProduct == null) {
+            throw new IllegalStateException("首次分析关联的商品不存在");
+        }
         List<AnalysisSessionMessage> history = latestCompletedMessages(session.getId(), userMessage.getId());
         SseEmitter emitter = new SseEmitter(sseTimeoutMillis);
         AnalysisSessionMessage finalUserMessage = userMessage;
+        AnalysisSessionAction finalRequestAction = requestAction;
+        String inheritedCategory = currentProduct.getCategory();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {//回调函数(钩子函数)
             @Override
             public void afterCommit() {
-                generate(emitter, session,analysis ,history,finalUserMessage, assistantMessage,userId);
+                generate(
+                        emitter, session, analysis, history, finalUserMessage, assistantMessage,
+                        userId, finalRequestAction, inheritedCategory);
             }
         });
         return emitter;
@@ -256,7 +315,9 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             List<AnalysisSessionMessage> history,
             AnalysisSessionMessage userMessage,
             AnalysisSessionMessage assistantMessage,
-            Long userId
+            Long userId,
+            AnalysisSessionAction requestAction,
+            String inheritedCategory
     ) {
         AtomicBoolean finished = new AtomicBoolean(false);//设置一个线程安全的布尔值初始值为false
         //：保证成功、失败、超时只能有一个最终状态。
@@ -323,15 +384,31 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
 
             // Redis 为空时，用 MySQL 已完成历史回填
             seedMemoryFromMySql(conversationId, history);
-            String systemPrompt = readSystemPrompt()+"\n\n"+buildAnalysisContext(session,analysis);
+            int effectiveRoundCount = roundResolver.effectiveRoundCount(session, history);
+            AnalysisSessionTurnContext turnContext = turnContextFactory.create(session, effectiveRoundCount);
 
+//普通变量 + 线程安全保证 = Atomic变量，不需要手动 synchronized，性能更好。
+            AtomicReference<AnalysisSessionAgentTools> activeAgentTools = new AtomicReference<>();
 
-            Flux<String> modelContent = analysisSessionChatClient.prompt()
-                    .system(systemPrompt)
-                    .user(currentQuestion)
-                    .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId) )
-                    .stream()
-                    .content()
+            String systemPrompt = readSystemPrompt() + "\n\n" + buildAnalysisContext(
+                    session, analysis, inheritedCategory, requestAction, effectiveRoundCount);
+
+//Flux.defer 的意义是：
+//每次重新订阅模型流时，重新创建一套 Tool 状态。
+//
+//否则第一次尝试已经提交过决策，第二次重试可能错误地复用第一次的 decisionSubmitted=true
+            Flux<String> modelContent = Flux.defer(() -> {
+                        AnalysisSessionAgentTools tools =
+                                agentToolsFactory.create(turnContext, requestAction, inheritedCategory);
+                        activeAgentTools.set(tools);
+                        return analysisSessionChatClient.prompt()
+                                .system(systemPrompt)
+                                .user(currentQuestion)
+                                .advisors(advisor -> advisor.param(ChatMemory.CONVERSATION_ID, conversationId))
+                                .tools(tools)
+                                .stream()
+                                .content();
+                    })
                     .timeout(Duration.ofMillis(modelIdleTimeoutMillis));//设置响应超时时间
             if (modelMaxRetries > 0) {
                 //retryWhen 给这个流增加重试能力。Retry.backoff 表示失败后等待一段时间再重试。
@@ -372,7 +449,11 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
                     },
                     () -> {
                         cancelSubscription(heartbeatSubscription);
-                        completeGeneration(emitter, assistantMessage, answer.toString(), finished);
+                        AnalysisSessionAgentTools completedTools = activeAgentTools.get();
+                        completeGeneration(
+                                emitter, session.getSessionId(), assistantMessage,
+                                answer.toString(), conversationId, currentQuestion,
+                                turnContext, completedTools, finished);
                     }
             );
             //服务端通过：.subscribe(chunk->{...},error->{...},()->{...})
@@ -395,18 +476,43 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
     //生成完成
     private void completeGeneration(
             SseEmitter emitter,
+            String sessionId,
             AnalysisSessionMessage assistantMessage,
             String content,
+            String conversationId,
+            String currentQuestion,
+            AnalysisSessionTurnContext turnContext,
+            AnalysisSessionAgentTools agentTools,
             AtomicBoolean finished
     ) {
         if (!finished.compareAndSet(false, true)) {
             return;
         }
-        assistantMessage.setContent(content);
-        assistantMessage.setStatus("COMPLETED");
-        messageMapper.updateResult(assistantMessage);
         try {
-            sendEvent(emitter, "done", Map.of("messageId", assistantMessage.getMessageId()));
+            if (agentTools == null) {
+                throw new IllegalStateException("模型调用未创建请求级工具实例");
+            }
+            agentTools.requireRecommendationCompleted();
+            turnPersistenceService.complete(
+                    sessionId, assistantMessage.getId(), content, turnContext.snapshot());
+            ensureRedisMemory(conversationId, currentQuestion, content);
+        } catch (Exception e) {
+            log.error("VIP追问完成状态提交失败: messageId={}", assistantMessage.getMessageId(), e);
+            persistFailure(assistantMessage, content);
+            sendCompletionFailure(emitter, assistantMessage);
+            return;
+        }
+        try {
+            AnalysisSessionTurnSnapshot snapshot = turnContext.snapshot();
+            if ("PRODUCT_RECOMMENDATION".equals(snapshot.messageType())
+                    && snapshot.payloadJson() != null) {
+                sendEvent(emitter, "product_recommendation", Map.of(
+                        "messageId", assistantMessage.getMessageId(),
+                        "payload", snapshot.payloadJson()));
+            }
+            sendEvent(emitter, "done", Map.of(
+                    "messageId", assistantMessage.getMessageId(),
+                    "state", snapshot.targetState().name()));
             emitter.complete();
         } catch (Exception e) {
             log.debug("VIP追问完成事件发送失败: messageId={}", assistantMessage.getMessageId(), e);
@@ -424,10 +530,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         if (!finished.compareAndSet(false, true)) {
             return;
         }
-        assistantMessage.setContent(partialContent);
-        assistantMessage.setMessageType("ERROR");
-        assistantMessage.setStatus("FAILED");
-        messageMapper.updateResult(assistantMessage);
+        persistFailure(assistantMessage, partialContent);
         try {
             sendEvent(emitter, "error", Map.of(
                     "message", publicMessage,
@@ -454,19 +557,76 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         }
         cancelSubscription(modelSubscription);
         cancelSubscription(heartbeatSubscription);
-        assistantMessage.setContent(partialContent);
-        assistantMessage.setMessageType("ERROR");
-        assistantMessage.setStatus("FAILED");
-        try {
-            messageMapper.updateResult(assistantMessage);
-        } catch (Exception e) {
-            log.error("VIP追问断线状态持久化失败: messageId={}", assistantMessage.getMessageId(), e);
-        }
+        persistFailure(assistantMessage, partialContent);
         log.info("VIP追问生成已取消: messageId={}, reason={}", assistantMessage.getMessageId(), reason);
         try {
             emitter.complete();
         } catch (Exception ignored) {
             // The connection may already be closed by the client or servlet container.
+        }
+    }
+
+    private void persistFailure(AnalysisSessionMessage assistantMessage, String partialContent) {
+        try {
+            turnPersistenceService.fail(assistantMessage.getId(), partialContent);
+        } catch (Exception e) {
+            log.error("VIP追问失败状态持久化失败: messageId={}", assistantMessage.getMessageId(), e);
+        }
+    }
+
+    /**
+     * MessageChatMemoryAdvisor 在流式调用中通常会保存本轮上下文，但不同版本的
+     * Advisor 对异常结束和自定义 subscribe 回调的时序不同。完成 MySQL 提交后做
+     * 一次幂等兜底，确保 Redis 至少包含最近成功的一问一答。
+     */
+    private void ensureRedisMemory(String conversationId, String question, String answer) {
+        if (conversationId == null || conversationId.isBlank()
+                || question == null || question.isBlank()
+                || answer == null || answer.isBlank()) {
+            return;
+        }
+        try {
+            List<Message> messages = analysisSessionChatMemory.get(conversationId);
+            int size = messages.size();
+            Message last = size == 0 ? null : messages.get(size - 1);
+            Message previous = size < 2 ? null : messages.get(size - 2);
+
+            // Advisor 已经完整写入本轮时直接返回；同时校验角色和问题，避免仅凭相同答案误判。
+            if (previous != null
+                    && previous.getMessageType() == MessageType.USER
+                    && last != null
+                    && last.getMessageType() == MessageType.ASSISTANT
+                    && question.equals(previous.getText())
+                    && answer.equals(last.getText())) {
+                return;
+            }
+
+            // Advisor 可能只写入了用户消息，补齐助手消息即可；其它情况补写完整问答对。
+            if (last == null
+                    || last.getMessageType() != MessageType.USER
+                    || !question.equals(last.getText())) {
+                analysisSessionChatMemory.add(conversationId, new UserMessage(question));
+            }
+            analysisSessionChatMemory.add(conversationId, new AssistantMessage(answer));
+        } catch (Exception ex) {
+            // Redis 是模型短期记忆，不应覆盖 MySQL 事实源的成功提交。
+            log.warn("VIP追问 Redis 短期记忆同步失败: conversationId={}", conversationId, ex);
+        }
+    }
+
+    private void sendCompletionFailure(
+            SseEmitter emitter,
+            AnalysisSessionMessage assistantMessage
+    ) {
+        try {
+            sendEvent(emitter, "error", Map.of(
+                    "message", "回复保存失败，请使用原请求ID重试",
+                    "messageId", assistantMessage.getMessageId(),
+                    "retryable", true
+            ));
+            emitter.complete();
+        } catch (Exception e) {
+            emitter.completeWithError(e);
         }
     }
 
@@ -510,6 +670,12 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         SseEmitter emitter = new SseEmitter(sseTimeoutMillis);
         if ("COMPLETED".equals(assistantMessage.getStatus())) {
             sendEvent(emitter, "text_delta", Map.of("content", nullToEmpty(assistantMessage.getContent())));
+            if ("PRODUCT_RECOMMENDATION".equals(assistantMessage.getMessageType())
+                    && assistantMessage.getPayloadJson() != null) {
+                sendEvent(emitter, "product_recommendation", Map.of(
+                        "messageId", assistantMessage.getMessageId(),
+                        "payload", assistantMessage.getPayloadJson()));
+            }
             sendEvent(emitter, "done", Map.of("messageId", assistantMessage.getMessageId(), "replayed", true));
         } else if ("FAILED".equals(assistantMessage.getStatus())) {
             sendEvent(emitter, "error", Map.of(
@@ -572,12 +738,16 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
    //ai首次分析快照与当前会话状态（给ai看到第一句话）
     private String buildAnalysisContext(
             AnalysisSession session,
-            ProductAiAnalysis analysis
+            ProductAiAnalysis analysis,
+            String inheritedCategory,
+            AnalysisSessionAction requestAction,
+            int effectiveRoundCount
     ) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("【首次分析快照】\n")
                 .append("analysisId: ").append(analysis.getAnalysisId()).append('\n')
                 .append("productId: ").append(analysis.getProductId()).append('\n')
+                .append("当前商品类别: ").append(nullToEmpty(inheritedCategory)).append('\n')
                 .append("理购值: ").append(analysis.getLigouValue()).append('\n')
                 .append("理购等级: ").append(nullToEmpty(analysis.getLigouLevel())).append('\n')
                 .append("分析摘要: ").append(nullToEmpty(analysis.getSummary())).append('\n')
@@ -586,9 +756,37 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
                 .append("替代建议JSON: ").append(nullToEmpty(analysis.getAlternatives())).append("\n\n")
                 .append("【会话状态】\n")
                 .append("state: ").append(session.getState()).append('\n')
+                .append("persistedRoundCount: ").append(session.getRoundCount()).append('\n')
+                .append("effectiveRoundCount: ").append(effectiveRoundCount).append('\n')
+                .append("requestAction: ").append(requestAction == null ? "NONE" : requestAction.name()).append('\n')
                 .append("recommendationContext: ").append(nullToEmpty(session.getRecommendationContext())).append("\n\n");
 
         return prompt.toString();
+    }
+
+    private AnalysisSessionAction parseAction(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return AnalysisSessionAction.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("不支持的追问动作: " + value, ex);
+        }
+    }
+
+    private String normalizeRequestContent(String content, AnalysisSessionAction action) {
+        String normalized = content == null ? "" : content.trim();
+        if (normalized.isEmpty() && action == AnalysisSessionAction.START_RECOMMENDATION) {
+            normalized = "帮我找更合适的商品";
+        }
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException("消息内容不能为空");
+        }
+        if (normalized.length() > 200) {
+            throw new IllegalArgumentException("消息内容不能超过200字");
+        }
+        return normalized;
     }
 
     private String readSystemPrompt() {
