@@ -245,7 +245,7 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
 
             return snapshots.stream()
                 .map(s -> FavoriteIdVO.PlatformPriceVO.builder()
-                    .platform(String.valueOf(s.platformId))
+                    .platform(platformName(s.platformId))
                     .shopName(s.shopName)
                     .price(s.price)
                     .build())
@@ -254,6 +254,19 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
             log.error("解析平台价格 JSON 失败: {}", json, e);
             return List.of();
         }
+    }
+
+    private String platformName(Integer platformId) {
+        if (platformId == null) {
+            return "未知平台";
+        }
+        return switch (platformId) {
+            case 1 -> "京东";
+            case 2 -> "淘宝";
+            case 3 -> "拼多多";
+            case 4 -> "抖音";
+            default -> "平台" + platformId;
+        };
     }
 
     /**
