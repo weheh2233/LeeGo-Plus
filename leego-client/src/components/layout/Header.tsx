@@ -240,11 +240,6 @@ export default function Header() {
                       登录
                     </Button>
                   </Link>
-                  <Link href="/register" className="flex-1" onClick={() => setIsMobileMenuOpen(false)}>
-                    <Button className="w-full bg-[#1677ff] hover:bg-[#0958d9]">
-                      注册
-                    </Button>
-                  </Link>
                 </div>
               )}
             </div>

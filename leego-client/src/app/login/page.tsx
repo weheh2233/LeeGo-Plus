@@ -12,6 +12,7 @@ import { Eye, EyeOff, Mail, Lock, User, Phone, MessageSquare, LogIn } from "luci
 import { sendSms, login } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import { RESULT_CODE } from '@/config/api';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -46,7 +47,7 @@ export default function LoginPage() {
     try {
       const response = await sendSms({ phone: formData.account, type: 2 }); // 添加type参数
       
-      if (response.code === 200 || response.code === 0) {
+      if (response.code === RESULT_CODE.SUCCESS) {
         // 如果后端返回了验证码（开发环境），则显示
         if (response.data?.smsCode) {
           toast.success(`验证码发送成功: ${response.data.smsCode}`);
@@ -233,10 +234,8 @@ export default function LoginPage() {
               )}
             </Button>
           </CardContent>
-          <CardFooter className="flex justify-center">
-            <p className="text-sm text-gray-500">
-              还没有账号？ <a href="/register" className="text-[#1677ff] hover:underline">立即注册</a>
-            </p>
+          <CardFooter className="justify-center text-center text-sm text-gray-500">
+            手机验证码登录会自动创建或唤醒账号
           </CardFooter>
         </Card>
       </div>
