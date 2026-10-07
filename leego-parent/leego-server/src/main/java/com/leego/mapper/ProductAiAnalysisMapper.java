@@ -89,6 +89,24 @@ public interface ProductAiAnalysisMapper {
         @Param("userId") Long userId
     );
 
+
+    /**
+     * 根据商品、用户和搜索上下文查询最近的分析快照（用于复用，避免重复分析）
+     */
+    @Select("""
+        SELECT * FROM product_ai_analysis
+        WHERE product_id = #{productId}
+          AND user_id = #{userId}
+          AND query_id = #{queryId}
+        ORDER BY created_at DESC
+        LIMIT 1
+        """)
+    ProductAiAnalysis selectLatestByProductQueryUser(
+        @Param("productId") Long productId,
+        @Param("userId") Long userId,
+        @Param("queryId") String queryId
+    );
+
     /**
      * 插入分析结果
      */

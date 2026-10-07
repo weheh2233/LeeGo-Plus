@@ -1,10 +1,12 @@
 package com.leego.service.impl;
 
 import com.leego.analysis.*;
+import com.leego.entity.ProductAiAnalysis;
 import com.leego.records.ProductAnalyzeVO;
 import com.leego.service.ProductAnalysisService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -29,6 +31,7 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
     private final AnalysisSemanticCacheService semanticCacheService;
     private final ProductAnalysisAgentService agentService;
     private final AnalysisSnapshotService snapshotService;
+    private final com.leego.mapper.ProductAiAnalysisMapper analysisMapper;
 
     @Override
     public ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId) {
@@ -38,10 +41,35 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
             AnalysisContext context = contextFactory.create(productId, userId, queryId);
             log.info("开始商品分析: productId={}, userId={}, queryId={}, budget={}",
                     productId, userId, context.queryId(), context.budget());
+
+            // 同一「用户+商品+搜索」已有快照时直接复用，避免从历史/原分析页反复进入时重复调用模型。
+            ProductAiAnalysis existing = analysisMapper.selectLatestByProductQueryUser(
+                    productId, userId, context.queryId());
+            if (existing != null) {
+                log.info("商品分析复用已有快照: analysisId={}, productId={}, queryId={}",
+                        existing.getAnalysisId(), productId, context.queryId());
+                return toResponse(context, snapshotService.reuseExisting(existing));
+            }
     //查向量库语义缓存
-            AnalysisSnapshotService.Snapshot snapshot = semanticCacheService.find(context)
-                    .map(hit -> snapshotService.copyCached(context, hit))
-                    .orElseGet(() -> snapshotService.saveGenerated(context, agentService.analyze(context)));
+            AnalysisSnapshotService.Snapshot snapshot;
+            try {
+                snapshot = semanticCacheService.find(context)
+                        // A cache hit is already a usable analysis. Copying it would create a
+                        // duplicate database row every time another query hit the cache.
+                        .map(hit -> snapshotService.reuseExisting(hit.snapshot()))
+                        .orElseGet(() -> snapshotService.saveGenerated(context, agentService.analyze(context)));
+            } catch (DuplicateKeyException ex) {
+                // Two requests for the same user/product/query may miss the cache together.
+                // The database uniqueness constraint elects one writer; the other reuses it.
+                ProductAiAnalysis concurrent = analysisMapper.selectLatestByProductQueryUser(
+                        productId, userId, context.queryId());
+                if (concurrent == null) {
+                    throw ex;
+                }
+                log.info("商品分析并发写入已复用现有快照: analysisId={}, productId={}, queryId={}",
+                        concurrent.getAnalysisId(), productId, context.queryId());
+                snapshot = snapshotService.reuseExisting(concurrent);
+            }
 
             ProductAnalyzeVO result = toResponse(context, snapshot);
 
@@ -79,6 +107,7 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
         Double budget = context.budget() == null ? null : context.budget().doubleValue();
         ProductAnalyzeVO.ProductAnalyzeVOBuilder builder = ProductAnalyzeVO.builder()
                 .analysisId(snapshot.entity().getAnalysisId())
+                .queryId(context.queryId())
                 .productId(context.productId())
                 .productName(context.product().getName())
                 .brand(context.product().getBrand())

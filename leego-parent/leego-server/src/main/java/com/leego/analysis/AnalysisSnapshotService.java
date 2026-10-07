@@ -70,36 +70,13 @@ public class AnalysisSnapshotService {
         return new Snapshot(entity, payload, false, null);
     }
 
-    @Transactional
-    public Snapshot copyCached(
-            AnalysisContext context,
-            AnalysisSemanticCacheService.CacheHit hit
-    ) {
-        ProductAiAnalysis source = hit.snapshot();
-        AnalysisSnapshotPayload payload = readPayload(source.getScoreBreakdown());
-        ProductAiAnalysis copy = new ProductAiAnalysis();
-        copy.setAnalysisId(newAnalysisId());
-        copy.setProductId(context.productId());
-        copy.setUserId(context.userId());
-        copy.setQueryId(context.queryId());
-        copy.setBudget(context.budget());
-        copy.setLigouValue(source.getLigouValue());
-        copy.setLigouLevel(source.getLigouLevel());
-        copy.setScoreBreakdown(source.getScoreBreakdown());
-        copy.setEvidenceConfidence(source.getEvidenceConfidence());
-        copy.setSummary(source.getSummary());
-        copy.setRisks(source.getRisks());
-        copy.setAlternatives(source.getAlternatives());
-        copy.setModel(source.getModel());
-        copy.setPromptVersion(source.getPromptVersion());
-        copy.setScoringVersion(source.getScoringVersion());
-        long databaseStart = System.nanoTime();
-        analysisMapper.insert(copy);
-        log.info("商品分析缓存快照复制完成: sourceAnalysisId={}, analysisId={}, similarity={}, databaseMs={}",
-                source.getAnalysisId(), copy.getAnalysisId(), hit.similarity(), elapsedMillis(databaseStart));
-        return new Snapshot(copy, payload, true, hit.similarity());
+    /**
+     * 复用数据库中已存在的分析快照，不重新调用模型。
+     */
+    public Snapshot reuseExisting(ProductAiAnalysis entity) {
+        AnalysisSnapshotPayload payload = readPayload(entity.getScoreBreakdown());
+        return new Snapshot(entity, payload, false, null);
     }
-
     private AnalysisSnapshotPayload readPayload(String json) {
         try {
             return objectMapper.readValue(json, AnalysisSnapshotPayload.class);
