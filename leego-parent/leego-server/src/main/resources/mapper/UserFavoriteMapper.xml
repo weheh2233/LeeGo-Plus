@@ -8,13 +8,13 @@
         <result column="product_id" property="productId"/>
         <result column="product_name" property="productName"/>
         <result column="product_image" property="productImage"/>
-        <result column="product_price" property="productPrice"/>
-        <result column="product_platforms" property="productPlatforms"/>
+        <result column="min_price" property="productPrice"/>
+        <result column="platform_prices" property="productPlatforms"/>
         <result column="created_at" property="createdAt"/>
     </resultMap>
 
-    <insert id="insert">
-        INSERT INTO user_favorite (user_id, product_id, product_name, product_image, product_price, product_platforms, created_at)
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO user_favorite (user_id, product_id, product_name, product_image, min_price, platform_prices, created_at)
         VALUES (#{userId}, #{productId}, #{productName}, #{productImage}, #{productPrice},
                 #{productPlatforms}, NOW())
     </insert>
@@ -26,8 +26,8 @@
             uf.product_id,
             uf.product_name,
             uf.product_image,
-            uf.product_price,
-            uf.product_platforms,
+            uf.min_price,
+            uf.platform_prices,
             uf.created_at
         FROM user_favorite uf
         WHERE uf.user_id = #{userId} AND uf.product_id = #{productId}
@@ -46,8 +46,8 @@
             uf.product_id,
             uf.product_name,
             uf.product_image,
-            uf.product_price,
-            uf.product_platforms,
+            uf.min_price,
+            uf.platform_prices,
             uf.created_at
         FROM user_favorite uf
         WHERE uf.user_id = #{userId}
