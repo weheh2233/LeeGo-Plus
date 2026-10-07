@@ -29,6 +29,26 @@ public interface AnalysisSessionMessageMapper {
                created_at AS createdAt,
                updated_at AS updatedAt
         FROM analysis_session_message
+        WHERE id = #{id}
+        FOR UPDATE
+        """)
+    AnalysisSessionMessage selectByIdForUpdate(@Param("id") Long id);
+
+    @Select("""
+        SELECT id,
+               message_id AS messageId,
+               analysis_session_id AS analysisSessionId,
+               client_request_id AS clientRequestId,
+               role,
+               message_type AS messageType,
+               content,
+               payload_json AS payloadJson,
+               used_evidence_ids AS usedEvidenceIds,
+               tool_summary AS toolSummary,
+               status,
+               created_at AS createdAt,
+               updated_at AS updatedAt
+        FROM analysis_session_message
         WHERE analysis_session_id = #{analysisSessionId}
           AND client_request_id = #{clientRequestId}
           AND role = #{role}
@@ -139,6 +159,31 @@ public interface AnalysisSessionMessageMapper {
         WHERE id = #{id}
         """)
     int updateResult(AnalysisSessionMessage message);
+
+    @Update("""
+        UPDATE analysis_session_message
+        SET content = #{content},
+            payload_json = #{payloadJson},
+            used_evidence_ids = #{usedEvidenceIds},
+            tool_summary = #{toolSummary},
+            status = 'COMPLETED',
+            message_type = #{messageType}
+        WHERE id = #{id}
+          AND role = 'ASSISTANT'
+          AND status = 'GENERATING'
+        """)
+    int completeGeneratingResult(AnalysisSessionMessage message);
+
+    @Update("""
+        UPDATE analysis_session_message
+        SET content = #{content},
+            message_type = 'ERROR',
+            status = 'FAILED'
+        WHERE id = #{id}
+          AND role = 'ASSISTANT'
+          AND status = 'GENERATING'
+        """)
+    int failGeneratingResult(AnalysisSessionMessage message);
 
     @Update("""
         UPDATE analysis_session_message
