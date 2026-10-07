@@ -38,4 +38,14 @@ public interface UserSearchRecordMapper {
      * @return 删除的记录数
      */
     int deleteAllByUserId(@Param("userId") Long userId);
+
+    /**
+     * 用户在某次分析中完成追问后，刷新原搜索记录的历史排序时间。
+     *
+     * @param analysisId 分析ID
+     * @param userId 用户ID
+     * @return 更新的搜索记录数；历史已删除时可能为0
+     */
+    int touchLastActiveByAnalysisIdAndUserId(@Param("analysisId") String analysisId,
+                                             @Param("userId") Long userId);
 }
