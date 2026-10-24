@@ -1,11 +1,12 @@
 package com.leego.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.leego.analysis.session.AnalysisSessionState;
-import com.leego.analysis.session.AnalysisSessionTurnSnapshot;
-import com.leego.analysis.session.RecommendationContext;
-import com.leego.analysis.session.RecommendationContextCodec;
-import com.leego.analysis.session.RecommendationContextMerger;
+import com.leego.analysis.session.recommendation.RecommendationSource;
+import com.leego.analysis.session.state.AnalysisSessionState;
+import com.leego.analysis.session.state.AnalysisSessionTurnSnapshot;
+import com.leego.analysis.session.recommendation.RecommendationContext;
+import com.leego.analysis.session.recommendation.RecommendationContextCodec;
+import com.leego.analysis.session.recommendation.RecommendationContextMerger;
 import com.leego.entity.AnalysisSession;
 import com.leego.entity.AnalysisSessionMessage;
 import com.leego.mapper.AnalysisSessionMapper;
@@ -14,6 +15,8 @@ import com.leego.mapper.UserSearchRecordMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,7 +45,8 @@ class AnalysisSessionTurnPersistenceServiceTest {
         searchRecordMapper = mock(UserSearchRecordMapper.class);
         RecommendationContextMerger merger = new RecommendationContextMerger();
         codec = new RecommendationContextCodec(new ObjectMapper(), merger);
-        service = new AnalysisSessionTurnPersistenceService(sessionMapper, messageMapper, searchRecordMapper, codec);
+        service = new AnalysisSessionTurnPersistenceService(
+                sessionMapper, messageMapper, searchRecordMapper, codec, new ObjectMapper());
     }
 
     @Test
@@ -66,6 +70,8 @@ class AnalysisSessionTurnPersistenceServiceTest {
         order.verify(messageMapper).completeGeneratingResult(message);
         assertEquals("推荐结果", message.getContent());
         assertEquals("PRODUCT_RECOMMENDATION", message.getMessageType());
+        assertEquals("[\"ev_1\"]", message.getUsedEvidenceIds());
+        assertEquals("[\"{\\\"candidateIds\\\":[]}\"]", message.getToolSummary());
         assertEquals("COMPLETED", message.getStatus());
     }
 
@@ -81,7 +87,7 @@ class AnalysisSessionTurnPersistenceServiceTest {
         service.complete("as_1", 10L, "解释结果", new AnalysisSessionTurnSnapshot(
                 AnalysisSessionState.ANALYSIS_QA, context, 0, 0,
                 false, AnalysisSessionState.ANALYSIS_QA, context, 0,
-                "TEXT", null, null, null));
+                "TEXT", null, List.of(), List.of()));
 
         verify(sessionMapper, never()).updateRecommendationState(anyLong(), anyString(), anyString(), anyInt());
         verify(messageMapper).completeGeneratingResult(message);
@@ -113,7 +119,7 @@ class AnalysisSessionTurnPersistenceServiceTest {
         AnalysisSessionTurnSnapshot snapshot = new AnalysisSessionTurnSnapshot(
                 AnalysisSessionState.ANALYSIS_QA, expected, 0, 0,
                 false, AnalysisSessionState.ANALYSIS_QA, expected, 0,
-                "TEXT", null, null, null);
+                "TEXT", null, List.of(), List.of());
 
         assertThrows(IllegalStateException.class,
                 () -> service.complete("as_1", 10L, "过期解释", snapshot));
@@ -146,7 +152,7 @@ class AnalysisSessionTurnPersistenceServiceTest {
         service.complete("as_1", 10L, "重复完成", new AnalysisSessionTurnSnapshot(
                 AnalysisSessionState.ANALYSIS_QA, RecommendationContext.empty(), 0, 0,
                 false, AnalysisSessionState.ANALYSIS_QA, RecommendationContext.empty(), 0,
-                "TEXT", null, null, null));
+                "TEXT", null, List.of(), List.of()));
         verify(messageMapper, never()).completeGeneratingResult(any());
 
         AnalysisSessionMessage failed = generatingMessage();
@@ -169,8 +175,8 @@ class AnalysisSessionTurnPersistenceServiceTest {
                 0,
                 "TEXT",
                 null,
-                null,
-                null
+                List.of(),
+                List.of()
         );
 
         assertThrows(IllegalArgumentException.class,
@@ -194,8 +200,8 @@ class AnalysisSessionTurnPersistenceServiceTest {
                 1,
                 "PRODUCT_RECOMMENDATION",
                 "{\"items\":[]}",
-                "[]",
-                "{\"candidateIds\":[]}"
+                List.of("ev_1"),
+                List.of("{\"candidateIds\":[]}")
         );
     }
 
@@ -230,7 +236,7 @@ class AnalysisSessionTurnPersistenceServiceTest {
                 .queryText("适合宿舍的耳机")
                 .category(RecommendationContext.SourcedText.builder()
                         .value("耳机")
-                        .source(com.leego.analysis.session.RecommendationSource.USER)
+                        .source(RecommendationSource.USER)
                         .build())
                 .useCases(java.util.List.of("宿舍"))
                 .build();

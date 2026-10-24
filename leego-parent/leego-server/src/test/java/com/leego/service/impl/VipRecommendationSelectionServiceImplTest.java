@@ -1,9 +1,9 @@
 package com.leego.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.leego.analysis.session.ProductRecommendationCard;
-import com.leego.analysis.session.ProductRecommendationPayload;
-import com.leego.analysis.session.RecommendationContext;
+import com.leego.analysis.session.recommendation.ProductRecommendationCard;
+import com.leego.analysis.session.recommendation.ProductRecommendationPayload;
+import com.leego.analysis.session.recommendation.RecommendationContext;
 import com.leego.entity.AnalysisSession;
 import com.leego.entity.AnalysisSessionMessage;
 import com.leego.entity.UserSearchRecord;
@@ -11,7 +11,6 @@ import com.leego.mapper.AnalysisSessionMapper;
 import com.leego.mapper.AnalysisSessionMessageMapper;
 import com.leego.mapper.UserSearchRecordMapper;
 import com.leego.records.ProductAnalyzeVO;
-import com.leego.records.ProductInfo;
 import com.leego.service.ProductAnalysisService;
 import com.leego.service.ProductCandidateSearchService;
 import org.junit.jupiter.api.BeforeEach;

@@ -1,9 +1,11 @@
 package com.leego.service.impl;
 
-import com.leego.analysis.session.AnalysisSessionState;
-import com.leego.analysis.session.AnalysisSessionTurnSnapshot;
-import com.leego.analysis.session.RecommendationContext;
-import com.leego.analysis.session.RecommendationContextCodec;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leego.analysis.session.state.AnalysisSessionState;
+import com.leego.analysis.session.state.AnalysisSessionTurnSnapshot;
+import com.leego.analysis.session.recommendation.RecommendationContext;
+import com.leego.analysis.session.recommendation.RecommendationContextCodec;
 import com.leego.entity.AnalysisSession;
 import com.leego.entity.AnalysisSessionMessage;
 import com.leego.mapper.AnalysisSessionMapper;
@@ -13,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Objects;
 
 @Slf4j
@@ -23,17 +26,20 @@ public class AnalysisSessionTurnPersistenceService {
     private final AnalysisSessionMessageMapper messageMapper;
     private final UserSearchRecordMapper searchRecordMapper;
     private final RecommendationContextCodec contextCodec;
+    private final ObjectMapper objectMapper;
 
     public AnalysisSessionTurnPersistenceService(
             AnalysisSessionMapper sessionMapper,
             AnalysisSessionMessageMapper messageMapper,
             UserSearchRecordMapper searchRecordMapper,
-            RecommendationContextCodec contextCodec
+            RecommendationContextCodec contextCodec,
+            ObjectMapper objectMapper
     ) {
         this.sessionMapper = sessionMapper;
         this.messageMapper = messageMapper;
         this.searchRecordMapper = searchRecordMapper;
         this.contextCodec = contextCodec;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -73,8 +79,8 @@ public class AnalysisSessionTurnPersistenceService {
         message.setContent(content == null ? "" : content);
         message.setMessageType(snapshot.messageType());
         message.setPayloadJson(snapshot.payloadJson());
-        message.setUsedEvidenceIds(snapshot.usedEvidenceIds());
-        message.setToolSummary(snapshot.toolSummary());
+        message.setUsedEvidenceIds(writeJson(snapshot.usedEvidenceIds()));
+        message.setToolSummary(writeJson(snapshot.toolSummaryEvents()));
         message.setStatus("COMPLETED");
         if (messageMapper.completeGeneratingResult(message) != 1) {
             throw new IllegalStateException("助手消息完成状态提交失败");
@@ -146,11 +152,22 @@ public class AnalysisSessionTurnPersistenceService {
                 && !"PRODUCT_RECOMMENDATION".equals(snapshot.messageType())) {
             throw new IllegalArgumentException("单轮提交快照的消息类型不合法");
         }
+        if (snapshot.usedEvidenceIds() == null || snapshot.toolSummaryEvents() == null) {
+            throw new IllegalArgumentException("单轮提交快照缺少证据或工具审计信息");
+        }
         boolean actualSessionUpdate = snapshot.expectedState() != snapshot.targetState()
                 || snapshot.expectedRoundCount() != snapshot.targetRoundCount()
                 || !snapshot.expectedRecommendationContext().equals(snapshot.targetRecommendationContext());
         if (actualSessionUpdate != snapshot.sessionUpdateRequired()) {
             throw new IllegalArgumentException("单轮提交快照的会话更新标记不一致");
+        }
+    }
+
+    private String writeJson(List<String> values) {
+        try {
+            return objectMapper.writeValueAsString(values == null ? List.of() : values);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("追问证据或工具审计信息无法序列化", ex);
         }
     }
 

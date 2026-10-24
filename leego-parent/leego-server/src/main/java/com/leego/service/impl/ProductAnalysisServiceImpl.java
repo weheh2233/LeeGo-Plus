@@ -1,6 +1,13 @@
 package com.leego.service.impl;
 
-import com.leego.analysis.*;
+import com.leego.analysis.agent.ProductAnalysisAgentResult;
+import com.leego.analysis.agent.ProductAnalysisAgentService;
+import com.leego.analysis.agent.AnalysisContext;
+import com.leego.analysis.scoring.LigouCalculationResult;
+import com.leego.analysis.scoring.LigouScoreInput;
+import com.leego.analysis.support.AnalysisSemanticCacheService;
+import com.leego.analysis.support.AnalysisSnapshotPayload;
+import com.leego.analysis.support.AnalysisSnapshotService;
 import com.leego.entity.ProductAiAnalysis;
 import com.leego.records.ProductAnalyzeVO;
 import com.leego.service.ProductAnalysisService;
@@ -27,7 +34,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ProductAnalysisServiceImpl implements ProductAnalysisService {
 
-    private final AnalysisContextFactory contextFactory;
+    private final ProductAnalysisAgentResult.ContextFactory contextFactory;
     private final AnalysisSemanticCacheService semanticCacheService;
     private final ProductAnalysisAgentService agentService;
     private final AnalysisSnapshotService snapshotService;

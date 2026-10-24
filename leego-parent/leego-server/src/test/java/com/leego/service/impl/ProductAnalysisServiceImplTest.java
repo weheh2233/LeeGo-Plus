@@ -1,11 +1,11 @@
 package com.leego.service.impl;
 
-import com.leego.analysis.AnalysisContext;
-import com.leego.analysis.AnalysisContextFactory;
-import com.leego.analysis.AnalysisSemanticCacheService;
-import com.leego.analysis.AnalysisSnapshotPayload;
-import com.leego.analysis.AnalysisSnapshotService;
-import com.leego.analysis.ProductAnalysisAgentService;
+import com.leego.analysis.agent.AnalysisContext;
+import com.leego.analysis.agent.ProductAnalysisAgentResult;
+import com.leego.analysis.support.AnalysisSemanticCacheService;
+import com.leego.analysis.support.AnalysisSnapshotPayload;
+import com.leego.analysis.support.AnalysisSnapshotService;
+import com.leego.analysis.agent.ProductAnalysisAgentService;
 import com.leego.entity.Product;
 import com.leego.entity.ProductAiAnalysis;
 import com.leego.mapper.ProductAiAnalysisMapper;
@@ -27,7 +27,7 @@ class ProductAnalysisServiceImplTest {
 
     @Test
     void reusesSemanticCacheHitWithoutPersistingACopy() {
-        AnalysisContextFactory contextFactory = mock(AnalysisContextFactory.class);
+        ProductAnalysisAgentResult.ContextFactory contextFactory = mock(ProductAnalysisAgentResult.ContextFactory.class);
         AnalysisSemanticCacheService semanticCacheService = mock(AnalysisSemanticCacheService.class);
         ProductAnalysisAgentService agentService = mock(ProductAnalysisAgentService.class);
         AnalysisSnapshotService snapshotService = mock(AnalysisSnapshotService.class);

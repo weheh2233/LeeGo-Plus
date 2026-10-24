@@ -1,15 +1,15 @@
 package com.leego.service.impl;
 
 import com.leego.dto.AnalysisSessionMessageRequest;
-import com.leego.analysis.session.AnalysisSessionAction;
-import com.leego.analysis.session.AnalysisSessionAgentTools;
-import com.leego.analysis.session.AnalysisSessionAgentToolsFactory;
-import com.leego.analysis.session.AnalysisSessionRoundResolver;
-import com.leego.analysis.session.AnalysisSessionState;
-import com.leego.analysis.session.AnalysisSessionTurnContext;
-import com.leego.analysis.session.AnalysisSessionTurnContextFactory;
-import com.leego.analysis.session.AnalysisSessionUserMessageMetadataCodec;
-import com.leego.analysis.session.AnalysisSessionTurnSnapshot;
+import com.leego.analysis.session.state.AnalysisSessionAction;
+import com.leego.analysis.session.agent.AnalysisSessionAgentTools;
+import com.leego.analysis.session.agent.AnalysisSessionAgentToolsFactory;
+import com.leego.analysis.session.state.AnalysisSessionRoundResolver;
+import com.leego.analysis.session.state.AnalysisSessionState;
+import com.leego.analysis.session.state.AnalysisSessionTurnContext;
+import com.leego.analysis.session.state.AnalysisSessionTurnContextFactory;
+import com.leego.analysis.session.message.AnalysisSessionUserMessageMetadataCodec;
+import com.leego.analysis.session.state.AnalysisSessionTurnSnapshot;
 import com.leego.entity.AnalysisSession;
 import com.leego.entity.AnalysisSessionMessage;
 import com.leego.entity.Product;
@@ -43,7 +43,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Signal;
 import reactor.util.retry.Retry;
 
 import java.nio.charset.StandardCharsets;
@@ -53,7 +52,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -306,6 +304,8 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
     //现在通过 afterCommit() 可以保证：
     //数据库提交成功 → 才调用 AI
     //数据库回滚失败 → 不调用 AI
+    //todo:这样对性能有什么影响？耽误高并发吗
+
 
 //这才是涉及到生成ai回复的主要函数
     private void generate(
@@ -375,7 +375,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
                 });
         storeSubscription(heartbeatSubscription, heartbeat, finished);//存心跳流的取消句柄（disposable）
 
-
+//进入对llm消息的处理
         try {
             sendEvent(emitter, "status", Map.of("phase", "thinking", "message", "正在结合分析结果理解问题"));
 
@@ -395,11 +395,11 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
 
 //Flux.defer 的意义是：
 //每次重新订阅模型流时，重新创建一套 Tool 状态。
-//
 //否则第一次尝试已经提交过决策，第二次重试可能错误地复用第一次的 decisionSubmitted=true
             Flux<String> modelContent = Flux.defer(() -> {
                         AnalysisSessionAgentTools tools =
-                                agentToolsFactory.create(turnContext, requestAction, inheritedCategory);
+                                agentToolsFactory.create(turnContext, requestAction, inheritedCategory,
+                                        analysis.getProductId());
                         activeAgentTools.set(tools);
                         return analysisSessionChatClient.prompt()
                                 .system(systemPrompt)
@@ -493,6 +493,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
                 throw new IllegalStateException("模型调用未创建请求级工具实例");
             }
             agentTools.requireRecommendationCompleted();
+            agentTools.requireEvidenceRecorded();
             turnPersistenceService.complete(
                     sessionId, assistantMessage.getId(), content, turnContext.snapshot());
             ensureRedisMemory(conversationId, currentQuestion, content);
@@ -542,7 +543,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             emitter.completeWithError(e);
         }
     }
-//持久化失败状态,并关闭
+//持久化失败/结束状态,并关闭
     private void abortGeneration(
             SseEmitter emitter,
             AnalysisSessionMessage assistantMessage,

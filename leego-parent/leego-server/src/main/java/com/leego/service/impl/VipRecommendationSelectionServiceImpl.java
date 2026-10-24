@@ -2,9 +2,9 @@ package com.leego.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.leego.analysis.session.ProductRecommendationCard;
-import com.leego.analysis.session.ProductRecommendationPayload;
-import com.leego.analysis.session.RecommendationContext;
+import com.leego.analysis.session.recommendation.ProductRecommendationCard;
+import com.leego.analysis.session.recommendation.ProductRecommendationPayload;
+import com.leego.analysis.session.recommendation.RecommendationContext;
 import com.leego.entity.AnalysisSession;
 import com.leego.entity.AnalysisSessionMessage;
 import com.leego.entity.UserSearchRecord;
