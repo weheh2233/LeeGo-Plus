@@ -82,7 +82,7 @@ spring:
     username: ${SPRING_ELASTICSEARCH_USERNAME:}
     password: ${SPRING_ELASTICSEARCH_PASSWORD:}
     connection-timeout: ${SPRING_ELASTICSEARCH_CONNECTION_TIMEOUT:2s}
-    socket-timeout: ${SPRING_ELASTICSEARCH_SOCKET_TIMEOUT:5s}
+    socket-timeout: ${SPRING_ELASTICSEARCH_SOCKET_TIMEOUT:30s}
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
@@ -103,6 +103,9 @@ leego:
     keyword-sync:
       enabled: ${LEGO_KEYWORD_SYNC_ENABLED:true}
     vector-threshold: ${LEGO_VECTOR_THRESHOLD:0.68}
+    retrieval:
+      # hybrid=关键词+向量；keyword=仅关键词；vector=仅向量。仅用于消融实验。
+      mode: ${LEGO_RAG_RETRIEVAL_MODE:hybrid}
     search-cache:
       enabled: true
       ttl-seconds: 300

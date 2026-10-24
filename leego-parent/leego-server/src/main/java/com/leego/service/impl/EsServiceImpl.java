@@ -19,6 +19,9 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class EsServiceImpl implements EsService {
+    /** 单次 bulk 的商品条数上限，避免全量商品压进一个请求导致超时。 */
+    private static final int SYNC_BATCH_SIZE = 1000;
+
     private final ElasticsearchClient client;
     private final String readAlias;
     private final String writeIndexName;
@@ -69,23 +72,38 @@ public class EsServiceImpl implements EsService {
         if (products == null || products.isEmpty()) {
             return;
         }
-        BulkRequest.Builder request = new BulkRequest.Builder();
-        for (Product product : products) {
-            ProductKeywordDocument document = ProductKeywordDocument.from(product, indexVersion);
-            request.operations(operation -> operation.index(index -> index
-                    .index(writeIndexName)
-                    .id(String.valueOf(product.getId()))
-                    .document(document)));
-        }
-        try {
-            var response = client.bulk(request.build());
-            if (response.errors()) {
-                log.warn("ES 商品批量同步完成，但存在失败条目");
-            } else {
-                log.info("ES 商品批量同步完成，count={}", products.size());
+        int total = products.size();
+        boolean hasErrors = false;
+        int batchCount = 0;
+        for (int start = 0; start < total; start += SYNC_BATCH_SIZE) {
+            int end = Math.min(start + SYNC_BATCH_SIZE, total);
+            List<Product> batch = products.subList(start, end);
+            BulkRequest.Builder request = new BulkRequest.Builder();
+            for (Product product : batch) {
+                ProductKeywordDocument document = ProductKeywordDocument.from(product, indexVersion);
+                request.operations(operation -> operation.index(index -> index
+                        .index(writeIndexName)
+                        .id(String.valueOf(product.getId()))
+                        .document(document)));
             }
-        } catch (Exception ex) {
-            throw new IllegalStateException("ES 商品批量同步失败", ex);
+            try {
+                var response = client.bulk(request.build());
+                batchCount++;
+                if (response.errors()) {
+                    hasErrors = true;
+                    log.warn("ES 商品批量同步批次 {}-{} 存在失败条目", start + 1, end);
+                } else {
+                    log.debug("ES 商品批量同步批次 {}-{} 完成", start + 1, end);
+                }
+            } catch (Exception ex) {
+                throw new IllegalStateException(
+                        "ES 商品批量同步失败，批次 " + (start + 1) + "-" + end, ex);
+            }
+        }
+        if (hasErrors) {
+            log.warn("ES 商品批量同步完成，但存在失败条目，count={}，批次数={}", total, batchCount);
+        } else {
+            log.info("ES 商品批量同步完成，count={}，批次数={}", total, batchCount);
         }
     }
 

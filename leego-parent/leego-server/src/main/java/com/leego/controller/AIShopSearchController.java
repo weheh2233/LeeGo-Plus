@@ -13,10 +13,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 /**
@@ -139,6 +141,7 @@ public class AIShopSearchController {
             @Valid @RequestBody ProductAnalyzeRequest request,
             HttpServletRequest httpRequest) {
         SseEmitter emitter = new SseEmitter(180_000L);
+        AtomicBoolean clientClosed = new AtomicBoolean(false);
         Long userId = (Long) httpRequest.getAttribute("userId");
 
         if (userId == null) {
@@ -152,17 +155,37 @@ public class AIShopSearchController {
             return emitter;
         }
 
-        emitter.onTimeout(emitter::complete);
-        emitter.onError(error -> log.warn("商品分析 SSE 连接异常: productId={}", request.getProductId(), error));
+        emitter.onTimeout(() -> {
+            clientClosed.set(true);
+            completeQuietly(emitter);
+        });
+        emitter.onError(error -> {
+            // 浏览器关闭、刷新或前端 abort 都会走到这里，属于正常断开，不按服务端故障处理。
+            clientClosed.set(true);
+            log.debug("商品分析 SSE 连接已断开: productId={}", request.getProductId(), error);
+        });
 
-        sendAnalysisStatus(emitter, "queued", "已接收分析任务");
+        if (!sendAnalysisStatus(emitter, clientClosed, "queued", "已接收分析任务")) {
+            completeQuietly(emitter);
+            return emitter;
+        }
         CompletableFuture.runAsync(() -> {
             try {
-                sendAnalysisStatus(emitter, "context", "正在读取商品信息与搜索条件");
-                sendAnalysisStatus(emitter, "evidence", "正在检索商品证据与平台价格");
+                if (!sendAnalysisStatus(emitter, clientClosed, "context", "正在读取商品信息与搜索条件")) {
+                    return;
+                }
+                if (!sendAnalysisStatus(emitter, clientClosed, "evidence", "正在检索商品证据与平台价格")) {
+                    return;
+                }
+                // 通道已断时不再调用分析服务，避免客户端离开后继续消耗模型 token。
+                if (clientClosed.get()) {
+                    return;
+                }
                 ProductAnalyzeVO result = productAnalysisService.analyzeProduct(
                         request.getProductId(), userId, request.getQueryId());
-                sendAnalysisStatus(emitter, "scoring", "正在计算理购值与风险结论");
+                if (!sendAnalysisStatus(emitter, clientClosed, "scoring", "正在计算理购值与风险结论")) {
+                    return;
+                }
                 emitter.send(SseEmitter.event()
                         .name("result")
                         .data(Result.success(result), MediaType.APPLICATION_JSON));
@@ -171,6 +194,12 @@ public class AIShopSearchController {
                 log.info("商品分析 SSE 完成: userId={}, productId={}, ligouValue={}",
                         userId, request.getProductId(), result.getLigouValue());
             } catch (Exception error) {
+                if (clientClosed.get() || isClientDisconnected(error)) {
+                    clientClosed.set(true);
+                    log.debug("商品分析 SSE 因客户端断开而终止: productId={}", request.getProductId());
+                    completeQuietly(emitter);
+                    return;
+                }
                 log.error("商品分析 SSE 失败: productId={}", request.getProductId(), error);
                 sendAnalysisError(emitter, 500, "商品分析服务调用失败，请稍后再试");
             }
@@ -178,14 +207,44 @@ public class AIShopSearchController {
         return emitter;
     }
 
-    private void sendAnalysisStatus(SseEmitter emitter, String stage, String message) {
+    /**
+     * 推送分析状态。客户端已断开时返回 false，调用方应立即结束流程。
+     */
+    private boolean sendAnalysisStatus(SseEmitter emitter, AtomicBoolean clientClosed,
+                                       String stage, String message) {
+        if (clientClosed.get()) {
+            return false;
+        }
         try {
             emitter.send(SseEmitter.event().name("status").data(Map.of(
                     "stage", stage,
                     "message", message
             )));
+            return true;
         } catch (Exception error) {
-            throw new IllegalStateException("分析 SSE 推送失败", error);
+            clientClosed.set(true);
+            log.debug("分析 SSE 推送失败，客户端可能已断开: stage={}", stage, error);
+            return false;
+        }
+    }
+
+    /** 客户端断开时响应通道已不可写，不能再把异常交给全局处理器尝试写 Result。 */
+    private boolean isClientDisconnected(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof AsyncRequestNotUsableException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private void completeQuietly(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (Exception ignored) {
+            // 连接已断开时 complete 也可能失败，属于预期情况。
         }
     }
 
@@ -198,7 +257,7 @@ public class AIShopSearchController {
         } catch (Exception error) {
             log.debug("分析 SSE 错误事件发送失败", error);
         } finally {
-            emitter.complete();
+            completeQuietly(emitter);
         }
     }
 }
