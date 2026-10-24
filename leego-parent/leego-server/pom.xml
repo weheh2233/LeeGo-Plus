@@ -13,6 +13,11 @@
 
     <artifactId>leego-server</artifactId>
 
+    <properties>
+        <!-- 默认排除真实模型评测；运行 eval 时用 -Dtest.excluded.groups= 覆盖。 -->
+        <test.excluded.groups>eval</test.excluded.groups>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.leego</groupId>
@@ -118,5 +123,14 @@
                 </includes>
             </resource>
         </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedGroups>${test.excluded.groups}</excludedGroups>
+                </configuration>
+            </plugin>
+        </plugins>
     </build>
 </project>

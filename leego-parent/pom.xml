@@ -88,11 +88,7 @@
                 <version>${project.version}</version>
             </dependency>
 
-            <dependency>
-                <groupId>com.leego</groupId>
-                <artifactId>leego-AI</artifactId>
-                <version>${project.version}</version>
-            </dependency>
+
             <!-- 第三方库 -->
             <dependency>
                 <groupId>com.squareup.okhttp3</groupId>
@@ -212,6 +208,5 @@
         <module>leego-pojo</module>
         <module>leego-server</module>
         <module>leego-web</module>
-        <module>leego-AI</module>
     </modules>
 </project>
