@@ -57,6 +57,13 @@ tmp/
 temp/
 logs/
 
+# Locally generated OpenBG test data (CC BY-NC 4.0 source dataset)
+/test-data/openbg-align-10k/
+
+# Local architecture snapshots and eval experiment artifacts
+/.archify/
+/scripts/
+
 # Local deployment and hosting state
 .vercel/
 **/.vercel/

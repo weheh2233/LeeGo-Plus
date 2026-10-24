@@ -101,6 +101,13 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
     @Value("${leego.rag.search-cache.ttl-seconds:300}")
     private long searchCacheTtlSeconds;
 
+    /**
+     * 检索模式：hybrid（默认，双路 + RRF）、keyword（仅关键词）、vector（仅向量）。
+     * 只用于消融实验和故障排查，生产默认保持 hybrid。
+     */
+    @Value("${leego.rag.retrieval.mode:hybrid}")
+    private String retrievalMode;
+
     @Autowired
     public ProductCandidateSearchServiceImpl(
             ProductMapper productMapper,
@@ -143,6 +150,7 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
         return normalized.trim();
     }
 
+//搜索里最核心的函数  👇
     @Override
     public List<Long> rankCandidateProductIds(
             String normalizedQuery,
@@ -163,11 +171,15 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
         // 因此不同预算可以共享召回缓存，但不会共享错误的预算排序结果。
         List<ScoredProduct> fusedCandidates = getCachedCandidates(candidateCacheKey, actualTraceId);
         if (fusedCandidates == null) {
+            String mode = normalizedRetrievalMode();
             long recallStart = System.nanoTime();
-            List<ScoredProduct> keywordCandidates = esRecall(normalizedQuery, actualTraceId);
-            List<ScoredProduct> vectorCandidates = vectorRecall(normalizedQuery, actualTraceId);
-            log.info("[{}] 召回完成 - 关键词: {}, 向量: {}, 耗时: {}ms",
-                    actualTraceId, keywordCandidates.size(), vectorCandidates.size(),
+            log.info("[{}] 检索模式: {}", actualTraceId, mode);
+            List<ScoredProduct> keywordCandidates = "vector".equals(mode)
+                    ? List.of() : esRecall(normalizedQuery, actualTraceId); //esRecall  BM25召回
+            List<ScoredProduct> vectorCandidates = "keyword".equals(mode)
+                    ? List.of() : vectorRecall(normalizedQuery, actualTraceId);  //vectorRecall  向量召回
+            log.info("[{}] 召回完成 - 模式: {}, 关键词: {}, 向量: {}, 耗时: {}ms",
+                    actualTraceId, mode, keywordCandidates.size(), vectorCandidates.size(),
                     elapsedMillis(recallStart));
 
             fusedCandidates = rrfFusion(keywordCandidates, vectorCandidates);
@@ -581,9 +593,17 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
 
     private String generateCandidateCacheKey(String normalizedQuery) {
         // 缓存 key 使用规范化查询的 MD5；预算不进入 key，命中后仍由业务重排处理预算。
-        // indexVersion 和 RETRIEVAL_VERSION 用于让商品/算法版本变化时自然隔离旧缓存。
-        return String.format("%s:%s:%s:%s", CANDIDATE_CACHE_PREFIX, indexVersion,
-                RETRIEVAL_VERSION, SecureUtil.md5(normalizedQuery));
+        // indexVersion、RETRIEVAL_VERSION 和检索模式用于让商品/算法变化后自然隔离旧缓存。
+        return String.format("%s:%s:%s:%s:%s", CANDIDATE_CACHE_PREFIX, indexVersion,
+                RETRIEVAL_VERSION, normalizedRetrievalMode(), SecureUtil.md5(normalizedQuery));
+    }
+
+    private String normalizedRetrievalMode() {
+        if (retrievalMode == null) {
+            return "hybrid";
+        }
+        String mode = retrievalMode.trim().toLowerCase(Locale.ROOT);
+        return "keyword".equals(mode) || "vector".equals(mode) ? mode : "hybrid";
     }
 
     private List<ScoredProduct> getCachedCandidates(String key, String traceId) {
