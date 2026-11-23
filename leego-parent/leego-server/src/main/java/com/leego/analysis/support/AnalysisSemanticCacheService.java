@@ -42,6 +42,10 @@ public class AnalysisSemanticCacheService {
     @Value("${leego.analysis.cache.exact-prefix:analysis-cache-exact:}")
     private String exactCachePrefix;
 
+    /** 语义缓存独立开关；关闭后只保留精确缓存，避免向量文档持续占用 Redis。 */
+    @Value("${leego.analysis.cache.semantic-enabled:true}")
+    private boolean semanticEnabled;
+
     @Value("${leego.analysis.prompt-version:product-analysis-agent-v1}")
     private String promptVersion;
 
@@ -80,10 +84,15 @@ public class AnalysisSemanticCacheService {
                             context.productId(), analysisId, elapsedMillis(startNanos));
                     return Optional.of(new CacheHit(snapshot, 1.0));
                 }
-                redisTemplate.delete(exactCacheKey(context));
+                redisTemplate.delete(exactCacheKey(context));//如果 Redis 里有 analysisId，但 MySQL 查不到对应记录（数据被清理、库重置、迁移），说明这是悬空指针。删掉它，避免以后每次都先命中一个无效 key。
             }
         } catch (Exception e) {
             log.warn("商品分析精确缓存查询失败，继续尝试语义缓存: productId={}", context.productId(), e);
+        }
+
+        if (!semanticEnabled) {
+            log.debug("分析语义缓存已关闭: productId={}", context.productId());
+            return Optional.empty();
         }
 
         SearchRequest request = SearchRequest.builder()
@@ -123,29 +132,33 @@ public class AnalysisSemanticCacheService {
             return;
         }
 
-        Map<String, Object> metadata = new HashMap<>();
-        metadata.put("analysisId", analysisId);
-        metadata.put("productId", context.productId());
-        metadata.put("budgetBucket", context.budgetBucket());
-        metadata.put("promptVersion", promptVersion);
-        metadata.put("scoringVersion", scoringVersion);
-        metadata.put("evidenceIndexVersion", evidenceIndexVersion);
-        metadata.put("contentVersion", context.contentVersion());
-        metadata.put("priceVersion", context.priceVersion());
-        metadata.put("createdAtEpoch", Instant.now().getEpochSecond());
+        if (semanticEnabled) {
+            Map<String, Object> metadata = new HashMap<>();
+            metadata.put("analysisId", analysisId);
+            metadata.put("productId", context.productId());
+            metadata.put("budgetBucket", context.budgetBucket());
+            metadata.put("promptVersion", promptVersion);
+            metadata.put("scoringVersion", scoringVersion);
+            metadata.put("evidenceIndexVersion", evidenceIndexVersion);
+            metadata.put("contentVersion", context.contentVersion());
+            metadata.put("priceVersion", context.priceVersion());
+            metadata.put("createdAtEpoch", Instant.now().getEpochSecond());
 
-        Document document = Document.builder()
-                .id("analysis-cache-" + analysisId)
-                .text(context.semanticCacheText())
-                .metadata(metadata)
-                .build();
-        long startNanos = System.nanoTime();
-        try {
-            cacheVectorStore.add(List.of(document));
-            log.info("商品分析缓存索引完成: analysisId={}, elapsedMs={}",
-                    analysisId, elapsedMillis(startNanos));
-        } catch (Exception e) {
-            log.warn("分析语义缓存写入失败，不影响本次结果: analysisId={}", analysisId, e);
+            Document document = Document.builder()
+                    .id("analysis-cache-" + analysisId)
+                    .text(context.semanticCacheText())
+                    .metadata(metadata)
+                    .build();
+            long startNanos = System.nanoTime();
+            try {
+                cacheVectorStore.add(List.of(document));
+                log.info("商品分析缓存索引完成: analysisId={}, elapsedMs={}",
+                        analysisId, elapsedMillis(startNanos));
+            } catch (Exception e) {
+                log.warn("分析语义缓存写入失败，不影响本次结果: analysisId={}", analysisId, e);
+            }
+        } else {
+            log.debug("分析语义缓存已关闭，仅写入精确缓存: analysisId={}", analysisId);
         }
         indexExact(context, analysisId);
     }
@@ -216,6 +229,7 @@ public class AnalysisSemanticCacheService {
     }
 
     String exactCacheKey(AnalysisContext context) {
+        // 分析内容跨用户共享：key 只由商品、查询、预算档位和版本组成，不包含 userId。
         String canonical = String.join("\n",
                 String.valueOf(context.productId()),
                 context.normalizedQuery(),
