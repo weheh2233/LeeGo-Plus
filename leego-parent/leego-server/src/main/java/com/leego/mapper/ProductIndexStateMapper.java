@@ -28,6 +28,19 @@ public interface ProductIndexStateMapper {
     List<ProductIndexState> selectAll();
 
     /**
+     * 按商品 ID 批量查询索引状态，调用方负责按 1000 个 ID 分块。
+     */
+    @Select({
+        "<script>",
+        "SELECT * FROM product_index_state WHERE product_id IN",
+        "<foreach collection='productIds' item='id' open='(' separator=',' close=')'>",
+        "#{id}",
+        "</foreach>",
+        "</script>"
+    })
+    List<ProductIndexState> selectByProductIds(@Param("productIds") List<Long> productIds);
+
+    /**
      * 查询指定版本的索引状态
      */
     @Select("""
@@ -65,17 +78,18 @@ public interface ProductIndexStateMapper {
      */
     @Insert({
         "<script>",
-        "INSERT INTO product_index_state (product_id, content_hash, index_version, embedding_model, indexed_at, status)",
+        "INSERT INTO product_index_state (product_id, content_hash, index_version, embedding_model, indexed_at, status, error_message)",
         "VALUES",
         "<foreach collection='list' item='item' separator=','>",
-        "(#{item.productId}, #{item.contentHash}, #{item.indexVersion}, #{item.embeddingModel}, #{item.indexedAt}, #{item.status})",
+        "(#{item.productId}, #{item.contentHash}, #{item.indexVersion}, #{item.embeddingModel}, #{item.indexedAt}, #{item.status}, #{item.errorMessage})",
         "</foreach>",
         "ON DUPLICATE KEY UPDATE",
         "content_hash = VALUES(content_hash),",
         "index_version = VALUES(index_version),",
         "embedding_model = VALUES(embedding_model),",
         "indexed_at = VALUES(indexed_at),",
-        "status = VALUES(status)",
+        "status = VALUES(status),",
+        "error_message = VALUES(error_message)",
         "</script>"
     })
     int batchUpsert(@Param("list") List<ProductIndexState> states);

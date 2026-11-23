@@ -177,7 +177,9 @@ public interface ProductMapper {
     /**
      * 增加搜索次数
      */
-    @Update("UPDATE product SET search_count = search_count + 1 WHERE id = #{id}")
+    // updated_at = updated_at 用于阻止 ON UPDATE CURRENT_TIMESTAMP：搜索计数变化不代表商品内容变化，
+    // 不应污染增量同步使用的时间水位。价格变化同样不在 product 表，不会影响索引。
+    @Update("UPDATE product SET search_count = search_count + 1, updated_at = updated_at WHERE id = #{id}")
     int incrementSearchCount(@Param("id") Long id);
 
     /**
@@ -185,7 +187,7 @@ public interface ProductMapper {
      */
     @Update({
         "<script>",
-        "UPDATE product SET search_count = search_count + 1 WHERE id IN",
+        "UPDATE product SET search_count = search_count + 1, updated_at = updated_at WHERE id IN",
         "<foreach collection='ids' item='id' open='(' separator=',' close=')'>",
         "#{id}",
         "</foreach>",
