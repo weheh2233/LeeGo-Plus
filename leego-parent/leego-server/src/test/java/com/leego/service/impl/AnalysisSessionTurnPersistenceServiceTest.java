@@ -1,6 +1,7 @@
 package com.leego.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leego.analysis.session.state.AnalysisSessionTurnPersistenceService;
 import com.leego.analysis.session.recommendation.RecommendationSource;
 import com.leego.analysis.session.state.AnalysisSessionState;
 import com.leego.analysis.session.state.AnalysisSessionTurnSnapshot;

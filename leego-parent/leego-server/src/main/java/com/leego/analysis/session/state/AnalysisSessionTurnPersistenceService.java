@@ -1,9 +1,7 @@
-package com.leego.service.impl;
+package com.leego.analysis.session.state;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.leego.analysis.session.state.AnalysisSessionState;
-import com.leego.analysis.session.state.AnalysisSessionTurnSnapshot;
 import com.leego.analysis.session.recommendation.RecommendationContext;
 import com.leego.analysis.session.recommendation.RecommendationContextCodec;
 import com.leego.entity.AnalysisSession;
