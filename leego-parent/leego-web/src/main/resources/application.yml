@@ -77,6 +77,13 @@ spring:
           min-idle: 0
           max-wait: -1ms
 
+  task:
+    scheduling:
+      # 默认只有 1 个调度线程；增量与对账各占一个，避免长任务互相阻塞。
+      pool:
+        size: 2
+      thread-name-prefix: index-scheduler-
+
   elasticsearch:
     uris: ${SPRING_ELASTICSEARCH_URIS:http://localhost:9200}
     username: ${SPRING_ELASTICSEARCH_USERNAME:}
@@ -100,8 +107,22 @@ leego:
     keyword-read-alias: product-keyword-read
     keyword-index-name: product-keyword-v1
     keyword-index-version: product-keyword-v1
-    keyword-sync:
-      enabled: ${LEGO_KEYWORD_SYNC_ENABLED:true}
+    index-sync:
+      enabled: ${LEGO_INDEX_SYNC_ENABLED:true}
+      threads: ${LEGO_INDEX_SYNC_THREADS:4}
+      queue-capacity: 64
+      drain-initial-delay-ms: 10000
+      drain-interval-ms: 30000
+      drain-batch-size: 1000
+      reconcile-initial-delay-ms: 30000
+      reconcile-interval-ms: 3600000
+      reconcile-parallel-threshold: 2000
+      es-scan-page-size: 1000
+      redis-scan-page-size: 1000
+      full-sync-timeout-seconds: 900
+      lock-ttl-seconds: 1800
+      lock-key: leego:rag:index-sync:lock
+      pending-key: leego:rag:index-sync:pending
     vector-threshold: ${LEGO_VECTOR_THRESHOLD:0.68}
     retrieval:
       # hybrid=关键词+向量；keyword=仅关键词；vector=仅向量。仅用于消融实验。
@@ -114,12 +135,13 @@ leego:
     home-chat:
       base-url: https://dashscope.aliyuncs.com/compatible-mode
       api-key: ${DASHSCOPE_API_KEY:}
-      model: qwen3.7-flash
+      model: kimi-k3
     analysis:
       # DashScope OpenAI 兼容路径为 /compatible-mode/v1/chat/completions（OpenAiApi 默认拼接 /v1）。
       base-url: https://dashscope.aliyuncs.com/compatible-mode
       api-key: ${DASHSCOPE_API_KEY:}
-      model: qwen3.7-flash
+      # 分析链路（商品深度分析 + VIP 追问）使用 DeepSeek；切换后用 session eval 验证工具调用。
+      model: deepseek-v4.1-flash-1017
   analysis:
     prompt-version: product-analysis-agent-v2
     scoring-version: ligou-umw-v1
@@ -132,6 +154,8 @@ leego:
       model-retry-backoff-millis: ${ANALYSIS_SESSION_MODEL_RETRY_BACKOFF_MILLIS:1000}
     cache:
       enabled: true
+      # 语义缓存独立开关；关闭后只保留精确缓存，避免向量文档持续占用 Redis。
+      semantic-enabled: ${LEGO_ANALYSIS_SEMANTIC_CACHE_ENABLED:true}
       index-name: analysis-cache-index-v1
       prefix: "analysis-cache:"
       exact-prefix: "analysis-cache-exact:"

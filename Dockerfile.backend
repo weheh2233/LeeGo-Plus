@@ -9,7 +9,6 @@ COPY leego-common/pom.xml leego-common/
 COPY leego-pojo/pom.xml leego-pojo/
 COPY leego-server/pom.xml leego-server/
 COPY leego-web/pom.xml leego-web/
-COPY leego-AI/pom.xml leego-AI/
 
 # 下载依赖（这一层会被缓存，除非 pom.xml 改变）
 RUN mvn dependency:go-offline -B
@@ -19,7 +18,6 @@ COPY leego-common/src leego-common/src
 COPY leego-pojo/src leego-pojo/src
 COPY leego-server/src leego-server/src
 COPY leego-web/src leego-web/src
-COPY leego-AI/src leego-AI/src
 
 # 构建项目（跳过测试以加快构建速度）
 RUN mvn clean package -DskipTests -B
