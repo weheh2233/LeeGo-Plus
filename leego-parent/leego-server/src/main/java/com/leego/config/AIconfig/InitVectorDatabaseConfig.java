@@ -19,8 +19,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * @deprecated 向量索引同步已由 {@link com.leego.index.ProductIndexSyncScheduler}
+ * 统一接管（首跑全量 + 5 分钟增量 + 每小时对账）。本类不再注册为 Bean，
+ * 仅暂时保留代码便于对照，后续确认无用后删除。
+ */
+@Deprecated
 @Slf4j
-@Configuration
 public class InitVectorDatabaseConfig {
 
     private static final int MAX_EMBEDDING_BATCH_SIZE = 10;
@@ -40,7 +45,6 @@ public class InitVectorDatabaseConfig {
     @Value("${spring.ai.dashscope.embedding.options.model}")
     private String embeddingModel;
 
-    @PostConstruct
     public void init() {
         List<Product> needReindex = productMapper.selectNeedReindex(indexVersion, embeddingModel);
         int totalProductCount = productMapper.count();

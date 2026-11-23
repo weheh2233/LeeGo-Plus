@@ -11,9 +11,13 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/** 应用就绪后创建 ES 关键词索引，并把 MySQL 商品事实镜像进去。 */
+/**
+ * @deprecated 关键词索引同步已由 {@link com.leego.index.ProductIndexSyncScheduler}
+ * 统一接管（首跑全量 + 5 分钟增量 + 每小时对账）。本类不再注册为 Bean，
+ * 仅暂时保留代码便于对照，后续确认无用后删除。
+ */
+@Deprecated
 @Slf4j
-@Component
 public class KeywordIndexInitializer {
 
     /** 退避时长上限，避免极端情况下等待过久。 */
@@ -43,7 +47,6 @@ public class KeywordIndexInitializer {
      * 应用就绪后再同步，并带指数退避重试。ES 容器通常比应用冷启动慢，
      * 一次性的同步失败会让关键词索引长期为空，检索会静默退化到 MySQL。
      */
-    @EventListener(ApplicationReadyEvent.class)
     public void initialize() {
         if (!enabled) {
             log.info("ES 关键词索引同步已关闭");
