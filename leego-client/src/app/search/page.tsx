@@ -16,6 +16,52 @@ import { Suspense } from 'react';
 import { HoverPreview } from "@/components/ui/hover-preview";
 import { RESULT_CODE } from '@/config/api';
 
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+
+type CachedSearch = {
+  queryId: string;
+  products: Product[];
+  pageNum: number;
+  pageSize: number;
+  total: number;
+  hasMore: boolean;
+  savedAt: number;
+};
+
+function searchCacheKey(userKey: string, keyword: string, budget: string) {
+  return `leego_search:${userKey}:${keyword}|${budget}`;
+}
+
+function readSearchCache(userKey: string, keyword: string, budget: string): CachedSearch | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const key = searchCacheKey(userKey, keyword, budget);
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedSearch;
+    if (!parsed || !parsed.queryId || !Array.isArray(parsed.products)) return null;
+    if (Date.now() - (parsed.savedAt || 0) > SEARCH_CACHE_TTL_MS) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeSearchCache(userKey: string, keyword: string, budget: string, value: CachedSearch) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(
+      searchCacheKey(userKey, keyword, budget),
+      JSON.stringify(value),
+    );
+  } catch {
+    // 缓存失败不影响搜索结果展示
+  }
+}
+
 // 内部组件，使用 useSearchParams
 function SearchPageContent() {
   const router = useRouter();
@@ -33,10 +79,33 @@ function SearchPageContent() {
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const userKey = user?.userId != null ? String(user.userId) : 'guest';
   const abortControllerRef = useRef<AbortController | null>(null);
   /** 首次搜索返回的 queryId，换一批时复用；放 ref 是为了不进入 performSearch 依赖导致重复请求。 */
   const queryIdRef = useRef<string>("");
+  /** 当前用户+关键词+预算是否已经处理过，避免 URL 写入 queryId 后重复请求。 */
+  const loadedKeyRef = useRef<string>("");
+  /** 上一次的用户标识，用于换账号时丢弃上一个人的 queryId。 */
+  const prevUserKeyRef = useRef<string | null>(null);
+
+  const restoreSearchCache = useCallback((cached: CachedSearch) => {
+    queryIdRef.current = cached.queryId;
+    setQueryId(cached.queryId);
+    setProducts(cached.products);
+    setPageNum(cached.pageNum);
+    setPageSize(cached.pageSize);
+    setTotal(cached.total);
+    setHasMore(cached.hasMore);
+    setLoading(false);
+  }, []);
+
+  const syncQueryIdToUrl = useCallback((nextQueryId: string) => {
+    const params = new URLSearchParams({ keyword });
+    if (budgetParam) params.set('budget', budgetParam);
+    params.set('queryId', nextQueryId);
+    router.replace(`/search?${params.toString()}`, { scroll: false });
+  }, [budgetParam, keyword, router]);
 
   const loadFavoriteIds = useCallback(async () => {
     if (!user) {
@@ -74,7 +143,7 @@ function SearchPageContent() {
     }
     try {
       // 换一批必须带上首次搜索返回的 queryId，后端据此取回原始排序列表再切页。
-      const effectiveQueryId = queryIdRef.current || queryIdParam;
+      const effectiveQueryId = queryIdRef.current;
       // 构建请求数据，符合API文档中的ProductSearchRequest格式
       const requestData = {
         keyword,
@@ -88,13 +157,27 @@ function SearchPageContent() {
       // 检查请求是否被取消
       if (!controller.signal.aborted) {
         if (response.code === RESULT_CODE.SUCCESS) {
+          const nextProducts = response.data.list || [];
           queryIdRef.current = response.data.queryId || "";
           setQueryId(queryIdRef.current);
-          setProducts(response.data.list || []);
+          setProducts(nextProducts);
           setPageNum(response.data.pageNum ?? targetPage);
           setPageSize(response.data.pageSize ?? 3);
           setTotal(response.data.total ?? 0);
           setHasMore(Boolean(response.data.hasMore));
+          if (targetPage === 1 && queryIdRef.current) {
+            writeSearchCache(userKey, keyword, budgetParam, {
+              queryId: queryIdRef.current,
+              products: nextProducts,
+              pageNum: response.data.pageNum ?? targetPage,
+              pageSize: response.data.pageSize ?? 3,
+              total: response.data.total ?? 0,
+              hasMore: Boolean(response.data.hasMore),
+              savedAt: Date.now(),
+            });
+            // 把 queryId 写进 URL，返回/刷新时可以恢复同一个搜索会话。
+            syncQueryIdToUrl(queryIdRef.current);
+          }
         } else {
           toast.error(response.message || (targetPage > 1 ? "换一批失败" : "搜索失败"));
         }
@@ -120,16 +203,40 @@ function SearchPageContent() {
         abortControllerRef.current = null;
       }
     }
-  }, [keyword, budgetParam, queryIdParam, user]);
+  }, [keyword, budgetParam, userKey, syncQueryIdToUrl]);
 
   useEffect(() => {
-    if (keyword) {
-      // 关键词或预算变化视为新搜索：丢弃旧会话，从第一页重新开始。
-      queryIdRef.current = "";
-      void performSearch(1);
-    } else {
-      setLoading(false);
+    if (authLoading) {
+      return;
     }
+    if (!keyword) {
+      setLoading(false);
+      return;
+    }
+
+    const userChanged = prevUserKeyRef.current !== null && prevUserKeyRef.current !== userKey;
+    prevUserKeyRef.current = userKey;
+    // 换账号时不能沿用上一个用户的 queryId，否则搜索会话归属校验会失败。
+    const effectiveQueryIdParam = userChanged ? "" : queryIdParam;
+    const key = `${userKey}|${keyword}|${budgetParam}`;
+    if (loadedKeyRef.current === key) {
+      return;
+    }
+    loadedKeyRef.current = key;
+
+    // 返回搜索结果页时优先恢复缓存，避免重复调用搜索接口和重复写入搜索历史。
+    const cached = readSearchCache(userKey, keyword, budgetParam);
+    if (cached && (!effectiveQueryIdParam || cached.queryId === effectiveQueryIdParam)) {
+      restoreSearchCache(cached);
+      if (!effectiveQueryIdParam) {
+        syncQueryIdToUrl(cached.queryId);
+      }
+      return;
+    }
+
+    // 关键词或预算变化视为新搜索：丢弃旧会话，从第一页重新开始。
+    queryIdRef.current = effectiveQueryIdParam;
+    void performSearch(1);
 
     // 清理函数，在组件卸载或依赖项变化时取消任何待处理的请求
     return () => {
@@ -137,7 +244,7 @@ function SearchPageContent() {
         abortControllerRef.current.abort();
       }
     };
-  }, [performSearch, keyword, budgetParam]);
+  }, [authLoading, performSearch, keyword, budgetParam, queryIdParam, userKey, restoreSearchCache, syncQueryIdToUrl]);
 
   useEffect(() => {
     void loadFavoriteIds();
@@ -159,7 +266,7 @@ function SearchPageContent() {
     }
 
     router.push(
-      `/analyze?productId=${product.productId}&queryId=${encodeURIComponent(queryId)}`
+      `/analyze?productId=${product.productId}&queryId=${encodeURIComponent(queryId)}${budgetParam ? `&budget=${encodeURIComponent(budgetParam)}` : ''}`
     );
   };
 
