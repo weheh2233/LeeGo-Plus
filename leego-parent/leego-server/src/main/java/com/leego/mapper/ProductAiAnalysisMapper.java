@@ -108,6 +108,47 @@ public interface ProductAiAnalysisMapper {
     );
 
     /**
+     * 分页查询用户的分析历史。
+     * 只取列表需要的列，避免带出 score_breakdown 等大字段。
+     */
+    @Select("""
+        SELECT id,
+               analysis_id AS analysisId,
+               product_id AS productId,
+               query_id AS queryId,
+               budget,
+               ligou_value AS ligouValue,
+               ligou_level AS ligouLevel,
+               LEFT(summary, 500) AS summary,
+               created_at AS createdAt
+        FROM product_ai_analysis
+        WHERE user_id = #{userId}
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{pageSize} OFFSET #{offset}
+        """)
+    List<ProductAiAnalysis> selectHistoryPageByUserId(
+            @Param("userId") Long userId,
+            @Param("offset") int offset,
+            @Param("pageSize") int pageSize
+    );
+
+    /**
+     * 查询用户在某个搜索上下文下最近一次分析的商品ID。
+     * 历史记录用它定位“上次真正打开分析的商品”，避免固定取结果列表第一个商品。
+     */
+    @Select("""
+        SELECT product_id FROM product_ai_analysis
+        WHERE user_id = #{userId}
+          AND query_id = #{queryId}
+        ORDER BY created_at DESC
+        LIMIT 1
+        """)
+    Long selectLatestProductIdByQueryIdAndUser(
+            @Param("userId") Long userId,
+            @Param("queryId") String queryId
+    );
+
+    /**
      * 插入分析结果
      */
     @Insert("""

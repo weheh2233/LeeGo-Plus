@@ -170,6 +170,8 @@ export interface ProductSearchResponse {
 export interface ProductAnalyzeRequest {
   productId: number;
   queryId: string;
+  /** 本次分析的可选预算；为空时使用搜索记录中的预算 */
+  budget?: number;
 }
 
 // AI分析响应
@@ -323,7 +325,24 @@ export interface HistoryItem {
   msg: string;
   queryId?: string;
   resultProductIds?: string;  // 后端返回的字段
+  lastAnalyzedProductId?: number | null;  // 该搜索下最近一次分析的商品
+  budget?: number | null;  // 本次搜索使用的预算，恢复搜索时必须带回
   viewedAt: string;
+}
+
+// 分析历史项
+export interface AnalysisHistoryItem {
+  analysisId: string;
+  productId: number;
+  productName?: string | null;
+  brand?: string | null;
+  category?: string | null;
+  queryId?: string | null;
+  budget?: number | null;
+  ligouValue?: number | null;
+  ligouLevel?: string | null;
+  summary?: string | null;
+  createdAt: string;
 }
 
 // 新增浏览历史请求
