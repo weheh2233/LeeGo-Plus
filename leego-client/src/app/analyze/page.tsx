@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, ShieldCheck, Sparkles,
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import CircularProgress from '@/components/ui/CircularProgress';
 import { analyzeProduct, analyzeRecommendedProduct, streamAnalyzeProduct } from '@/lib/api';
@@ -90,14 +91,27 @@ function AnalyzePageContent() {
   const queryId = searchParams.get('queryId') || '';
   const sessionId = searchParams.get('sessionId') || '';
   const recommended = Boolean(sessionId);
+  const budgetParam = searchParams.get('budget') || '';
+  const urlBudget = budgetParam ? Number(budgetParam) : null;
+  const hasUrlBudget = urlBudget !== null && Number.isFinite(urlBudget) && urlBudget > 0;
+  // URL 没带 budget 时不拦截：后端会按 queryId 读取 user_search_record 里保存的预算，
+  // 历史记录、收藏、分类页等恢复入口因此不会被要求重新填写预算。
+  const [budgetDecision, setBudgetDecision] = useState<'pending' | 'skip' | 'submit'>('submit');
+  const [budgetInput, setBudgetInput] = useState(hasUrlBudget ? String(urlBudget) : '');
+  const [selectedBudget, setSelectedBudget] = useState<number | null>(hasUrlBudget ? urlBudget : null);
 
   useEffect(() => {
+    if (budgetDecision === 'pending') {
+      // 允许用户重新打开预算弹层后重新分析
+      requestedAnalysisKeyRef.current = null;
+      return;
+    }
     if (authLoading) return;
     if (!user) { toast.error('请先登录'); router.push('/login'); return; }
     if (!Number.isInteger(productId) || productId <= 0 || (!queryId && !sessionId)) { toast.error('分析参数不完整，请从搜索结果重新进入'); router.push('/'); return; }
     const analysisKey = sessionId
       ? `recommendation:${sessionId}:${productId}`
-      : `search:${queryId}:${productId}`;
+      : `search:${queryId}:${productId}:${selectedBudget ?? 'none'}`;
     if (requestedAnalysisKeyRef.current === analysisKey) return;
     requestedAnalysisKeyRef.current = analysisKey;
     const isCurrentRequest = () => requestedAnalysisKeyRef.current === analysisKey;
@@ -125,7 +139,12 @@ function AnalyzePageContent() {
         .finally(() => { if (isCurrentRequest()) setLoading(false); });
     } else {
       let receivedResult = false;
-      streamAnalyzeProduct({ productId, queryId }, ({ event: eventName, data }) => {
+      const analyzeRequest = {
+        productId,
+        queryId,
+        ...(selectedBudget !== null && { budget: selectedBudget }),
+      };
+      streamAnalyzeProduct(analyzeRequest, ({ event: eventName, data }) => {
         if (!isCurrentRequest()) return;
         if (eventName === 'status' && typeof data.message === 'string') {
           setAnalysisStage(data.message);
@@ -145,7 +164,7 @@ function AnalyzePageContent() {
       }).then(async () => {
         // 兼容旧后端或代理提前结束 SSE 的情况：若没有收到 result，复用同步接口补取快照。
         if (isCurrentRequest() && !receivedResult) {
-          const fallback = await analyzeProduct({ productId, queryId });
+          const fallback = await analyzeProduct(analyzeRequest);
           if (fallback.code === RESULT_CODE.SUCCESS && fallback.data) {
             setAnalysis(fallback.data);
             setLoading(false);
@@ -156,7 +175,7 @@ function AnalyzePageContent() {
         if (isCurrentRequest()) { console.error('分析失败:', error); setAnalysisError('分析失败，请稍后重试'); toast.error('分析失败，请稍后重试'); }
       }).finally(() => { if (isCurrentRequest()) setLoading(false); });
     }
-  }, [authLoading, productId, queryId, router, sessionId, user]);
+  }, [authLoading, productId, queryId, router, sessionId, user, budgetDecision, selectedBudget]);
 
   const levelStyle = useMemo(() => {
     const level = analysis?.ligouLevel || '';
@@ -164,6 +183,60 @@ function AnalyzePageContent() {
     if (level.includes('需要') || level.includes('谨慎')) return 'border-amber-200 bg-amber-50 text-amber-700';
     return 'border-indigo-200 bg-indigo-50 text-indigo-700';
   }, [analysis?.ligouLevel]);
+
+  const handleBudgetConfirm = () => {
+    const value = Number(budgetInput);
+    if (!Number.isFinite(value) || value <= 0) {
+      toast.error('请输入大于 0 的预算');
+      return;
+    }
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('budget', String(value));
+    router.replace(`/analyze?${params.toString()}`, { scroll: false });
+    setSelectedBudget(value);
+    setBudgetDecision('submit');
+  };
+
+  const handleSkipBudget = () => {
+    setSelectedBudget(null);
+    setBudgetDecision('skip');
+  };
+
+  const handleReopenBudget = () => {
+    // 优先回填本次分析实际使用的预算（URL 参数或后端从搜索记录读出的预算），避免用户重新回忆。
+    const currentBudget = selectedBudget ?? analysis?.budget ?? null;
+    setBudgetInput(currentBudget !== null && currentBudget !== undefined ? String(currentBudget) : '');
+    setBudgetDecision('pending');
+  };
+
+  if (budgetDecision === 'pending') {
+    return (
+      <MainLayout showFooter={false}>
+        <div className="flex min-h-[calc(100vh-72px)] items-center justify-center bg-[#f7f8fc] px-4 py-10">
+          <div className="w-full max-w-lg rounded-[24px] border border-indigo-100 bg-white p-8 text-center shadow-[0_20px_60px_rgba(58,65,120,0.1)]">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600"><ShieldCheck className="h-6 w-6" /></div>
+            <h1 className="mt-4 text-lg font-semibold text-slate-950">开始深度分析前，先确认预算</h1>
+            <p className="mt-2 text-sm leading-6 text-slate-500">未填写预算时，不会计算理购值和等级，只展示实用价值、市场表现、风险与建议。</p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">预算只影响本次分析，不改变搜索结果排序。</p>
+            <div className="mt-5 flex items-center gap-2">
+              <Input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                placeholder="预算金额"
+                value={budgetInput}
+                onChange={(event) => setBudgetInput(event.target.value)}
+                className="h-10 text-right"
+              />
+              <Button type="button" className="h-10 whitespace-nowrap" onClick={handleBudgetConfirm}>按预算分析</Button>
+            </div>
+            <button type="button" className="mt-4 text-xs font-medium text-slate-500 underline-offset-4 hover:text-indigo-700 hover:underline" onClick={handleSkipBudget}>不填预算，直接分析</button>
+          </div>
+        </div>
+      </MainLayout>
+    );
+  }
 
   if (loading) return <AnalysisLoadingState recommended={recommended} currentStage={analysisStage} />;
   if (analysisError || !analysis) {
@@ -195,7 +268,7 @@ function AnalyzePageContent() {
         <div className="grid grid-cols-12 gap-3 grid-rows-[minmax(190px,auto)_minmax(130px,auto)_minmax(120px,auto)_minmax(72px,auto)]">
           <Panel title="商品分析" icon={<Sparkles className="h-4 w-4" />} className="min-h-[320px] col-start-1 col-span-4 row-start-1 row-span-2"><HoverPreview preview={analysis.summary || '暂无结论'}><p className="line-clamp-[5] text-base font-semibold leading-7 tracking-[-0.01em] text-slate-950">{analysis.summary || '暂无结论'}</p></HoverPreview><div className="mt-auto pt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-xl bg-rose-50 p-2.5"><p className="text-xs text-rose-500">当前最低价</p><p className="mt-1 text-base font-bold text-rose-600">{price(analysis.minPrice)}</p></div><div className="rounded-xl bg-indigo-50 p-2.5"><p className="text-xs text-indigo-500">预算上限</p><p className="mt-1 text-base font-bold text-indigo-700">{analysis.budget == null ? '未设置' : price(analysis.budget)}</p></div><div className="rounded-xl bg-cyan-50 p-2.5"><p className="text-xs text-cyan-600">评分模式</p><p className="mt-1 text-sm font-bold text-cyan-700">{statusLabel}</p></div></div></Panel>
 
-          <Panel title="理购值" icon={<ShieldCheck className="h-4 w-4" />} className="h-[300px] bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white col-start-5 col-span-5 row-start-1"><div className="flex h-full flex-col items-center justify-center"><p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-100">Purchase signal</p>{hasScore ? <CircularProgress value={analysis.ligouValue as number} size={170} strokeWidth={11} label="理购值" labelClassName="text-xs text-indigo-100" valueClassName="text-4xl" animateFill /> : <div className="mt-4 rounded-2xl border border-white/20 bg-white/10 p-3 text-center text-sm leading-5 text-indigo-50">当前为 {statusLabel}<br />不展示最终理购值</div>}<div className="mt-1 flex items-center gap-2 text-xs text-emerald-100"><CheckCircle2 className="h-4 w-4" />后端分析结果</div></div></Panel>
+          <Panel title="理购值" icon={<ShieldCheck className="h-4 w-4" />} className="h-[300px] bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white col-start-5 col-span-5 row-start-1"><div className="flex h-full flex-col items-center justify-center"><p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-100">Purchase signal</p>{hasScore ? <CircularProgress value={analysis.ligouValue as number} size={170} strokeWidth={11} label="理购值" labelClassName="text-xs text-indigo-100" valueClassName="text-4xl" animateFill /> : <div className="mt-4 rounded-2xl border border-white/20 bg-white/10 p-3 text-center text-sm leading-5 text-indigo-50">当前为 {statusLabel}<br />不展示最终理购值</div>}{!hasScore && analysis.scoreMode === 'NO_BUDGET' && !recommended && <button type="button" onClick={handleReopenBudget} className="mt-2 text-xs font-medium text-indigo-100 underline underline-offset-4">补充预算，查看理购值</button>}<div className="mt-1 flex items-center gap-2 text-xs text-emerald-100"><CheckCircle2 className="h-4 w-4" />后端分析结果</div></div></Panel>
 
           <Panel title="先看风险" icon={<AlertTriangle className="h-4 w-4" />} className="min-h-[320px] border-rose-100 bg-gradient-to-br from-rose-50 to-white col-start-10 col-span-3 row-start-1 row-span-2"><div className="space-y-2">{risks.length ? risks.slice(0, 3).map((risk) => <HoverPreview key={risk} preview={risk} className="rounded-xl border border-rose-100 bg-white/80 p-2.5"><p className="line-clamp-2 text-sm font-medium leading-6 text-rose-800">{risk}</p></HoverPreview>) : <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800">当前没有识别到明显消费风险。</div>}{analysis.legalWarning && <HoverPreview preview={analysis.legalWarning} className="border-t border-rose-200 pt-2 text-xs leading-5 text-rose-700"><span className="line-clamp-2">{analysis.legalWarning}</span></HoverPreview>}</div></Panel>
 
