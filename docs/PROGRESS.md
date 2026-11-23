@@ -1,6 +1,6 @@
 # LeeGo 改造进度追踪
 
-> 更新时间：2026-08-06
+> 更新时间：2026-10-24
 > 用途：跨对话的任务状态追踪，每次对话开始前先读这个文档
 
 ---
@@ -114,7 +114,9 @@
 
 ## 三、当前 Docker 环境状态
 
-### 本次会话验证环境（2026-08-06）
+> 以下为 2026-08-06 的历史验证环境。当前 Docker Compose 默认端口为：前端 3000、后端 8080、MySQL 3307、Redis 6379、Elasticsearch 9200，详见 README。
+
+### 历史验证环境（2026-08-06）
 - 后端：`http://localhost:8081`
 - MySQL：`localhost:3308`
 - Redis：`localhost:6380`，容器 healthy，`PING=PONG`
@@ -179,13 +181,17 @@
 docker compose ps
 
 # 确认后端启动
-curl http://localhost:8081/  # 应返回 404（无根处理器），不是 500
+curl http://localhost:8080/  # 应返回 404（无根处理器），不是 500
+curl http://localhost:8080/actuator/health
 
-# 确认 MySQL 数据库
-docker compose exec -T mysql mysql -u root -p"$MYSQL_ROOT_PASSWORD" leego -e "SELECT COUNT(*) FROM product;"  # 当前演示数据应返回 85
+# 确认 Elasticsearch
+curl http://localhost:9200/_cluster/health
 
 # 确认 Redis
-docker compose exec -T redis redis-cli ping  # 应返回 PONG
+docker compose exec -T redis redis-cli -a "$REDIS_PASSWORD" ping  # 应返回 PONG
+
+# 确认 MySQL 数据库
+docker compose exec -T mysql mysql -u root -p"$MYSQL_ROOT_PASSWORD" leego -e "SELECT COUNT(*) FROM product;"
 ```
 
 ---
@@ -193,12 +199,14 @@ docker compose exec -T redis redis-cli ping  # 应返回 PONG
 ## 七、优先级排序
 
 ### 立即需要做（下一对话）
-1. P1 搜索链路已验收；下一阶段按整改计划继续，不提前实施后续优化项
+1. 验证 `deepseek-v4.1-flash-1017`：运行 `AnalysisSessionEvalTest`，并实际执行一次商品深度分析，确认工具调用与 `.entity()` 结构化输出正常。
+2. 重跑 `AnalysisSessionAgentToolsTest`，确认修正后的两条用例通过。
+3. 提交剩余改动：`application.yml`（分析模型切换）、`README.md`、`疑难点记录.md`。
 
 ### 可以后做（P2 及以后）
-1. 缓存实现
-2. 测试套件（单元/契约/E2E）
-3. 可观测性指标（Micrometer）
+1. 拆分 `AnalysisSessionServiceImpl`（约 880 行，方案见 `疑难点记录.md`）
+2. session 内部协作类迁入 `analysis.session`
+3. 单测补齐、Testcontainers、E2E、可观测性指标（Micrometer）、CI
 4. 多模态路线
 
 ---
@@ -216,9 +224,10 @@ docker compose exec -T redis redis-cli ping  # 应返回 PONG
 
 ## 九、代码质量检查点
 
-- [x] 编译无误
-- [x] 无编译警告（除 docker-compose.yml 的 version 字段已废弃提示）
-- [ ] Git 工作区包含本轮及此前未提交改动，提交前需按范围复核
+- [x] `leego-server` 在 IDEA 中编译通过（2026-10-23，`AnalysisSessionEvalTest` 已实际运行）
+- [ ] 全量 `mvn test` 尚未在命令行执行（本机 Git Bash 无 mvn/java）
+- [x] 已提交两批改动：`bf7c466`（会话证据审计与包重组）、`57c8ed1`（SSE/ES/检索模式）
+- [ ] 仍有未提交文件：`application.yml`、`README.md`、`疑难点记录.md`、两个前端文件、面试复盘文档
 - [x] 命名规范一致（camelCase Java、snake_case SQL）
 - [x] 注释清晰（关键逻辑有注释，无冗余注释）
 ---
@@ -247,3 +256,72 @@ docker compose exec -T redis redis-cli ping  # 应返回 PONG
 2. 候选缓存保存 RRF 后的 productId 和分数，TTL 默认 300 秒；预算仍在缓存命中后进入业务重排。
 3. Redis 读取、写入或序列化异常按缓存未命中处理，不阻断本次搜索。
 4. 当前不实现历史问题语义缓存；深度分析语义缓存仍属于后续设计。
+
+---
+
+## 十一、2026-10-23/24 本轮变更
+
+### 11.0 现状修正
+
+- 关键词召回已从 MySQL FULLTEXT 迁移到 **Elasticsearch BM25**；本文 P1 章节保留的是历史状态。
+- 新增检索模式配置 `leego.rag.retrieval.mode`：`hybrid`（默认）/ `keyword` / `vector`，用于消融实验。
+- ES 商品批量同步按 1000 条分批；ES socket timeout 默认 30s。
+- Docker 默认端口以 README 为准：前端 3000、后端 8080、MySQL 3307、Redis 6379、ES 9200。
+
+### 11.1 会话模块
+
+- [x] 包结构重组：`analysis` → `agent/scoring/support`；`analysis.session` → `agent/message/recommendation/state`；测试同步迁移。
+- [x] `tool_summary` 从"最后一次工具摘要"改为按调用顺序追加的 JSON 数组（上限 20 条）。
+- [x] 新增 `SearchEvidence` / `RecordUsedEvidence`，`used_evidence_ids` 真实写入。
+- [x] 证据检索只允许 `ANALYSIS_QA`，每次最多 2 次；登记只接受本轮返回的 `evidenceId`。
+- [x] 检索过证据但未登记时拒绝完成本轮。
+- [x] 提示词新增证据检索与登记规则（5.1、规则 9）。
+- [x] 修正两条与实现漂移的测试（两维度选择信号 + 首轮强制追问）。
+- [x] 新增 `AnalysisSessionEvalTest`（7 条用例，`@Tag("eval")`，默认排除）。
+
+### 11.2 评测结果
+
+- 模型：`deepseek-v4-flash-0731`
+- 结果：**7/7 PASS**
+- 覆盖：普通问答、首轮强制追问、推荐白名单、空候选不编造、第三轮强制检索、意图不确定、证据链路
+- 报告：`leego-parent/leego-server/target/session-eval-report.md`
+
+说明：temperature 0.0、单轮用例、预置状态，只证明关键路径可走通，不代表跨模型、多轮或并发稳定性。
+
+### 11.3 模型配置
+
+- [x] `leego.ai.analysis.model` 从 `qwen3.7-flash` 切换为 `deepseek-v4.1-flash-1017`。
+- [ ] 尚未用该模型跑 eval 和商品深度分析（`.entity()` 结构化输出需单独验证）。
+
+### 11.4 构建与仓库
+
+- [x] 父 pom 移除已废弃的 `leego-AI` 模块，修复 IDEA Maven 导入失败。
+- [x] `leego-server` 增加 surefire `eval` 分组排除，普通 `mvn test` 不触发真实模型调用。
+- [x] `.gitignore` 忽略 `.archify/`、`scripts/`、OpenBG 本地数据。
+- [x] 提交 `bf7c466`（会话证据审计与包重组）、`57c8ed1`（SSE/ES/检索模式）。
+
+### 11.5 文档
+
+- [x] 重写 `README.md`：同步 ES BM25、模块结构、端口、模型配置、会话护栏与评测。
+- [x] 新增 `技术亮点.md`、`疑难点记录.md`。
+- [x] 更新 memory `project-structure.md`。
+
+### 11.6 待办
+
+- [ ] 验证 `deepseek-v4.1-flash-1017`：跑 eval + 商品深度分析。
+- [ ] 重跑 `AnalysisSessionAgentToolsTest`。
+- [ ] 拆分 `AnalysisSessionServiceImpl`（方案见 `疑难点记录.md`）。
+- [ ] session 内部协作类迁入 `analysis.session`。
+- [ ] 修复 `leego-client/frontend/src/app/analyze/page.tsx` 的临时 `@ts-ignore`。
+- [ ] 决定 `docs/LeeGo面试复盘-问题改进与代码审计.md` 是否入库。
+
+### 11.7 分析归属与预算引导（2026-10-24）
+
+- [x] 分析结果改为共享 artifact：`analysisId` 不绑定用户，精确/语义缓存 key 不含 `userId`。
+- [x] `getOrCreate` / `send` 改为只校验分析存在，会话归属由 `session.user_id` 控制。
+- [x] `product_ai_analysis.user_id` 降级为创建者/审计字段。
+- [x] 分析接口支持可选 `budget`，只影响本次分析，不回写搜索上下文。
+- [x] analyze 页在无预算时先提示，可选择无预算继续或填写预算；填预算后按新预算重新分析。
+- [x] 搜索页跳转 analyze 时携带 budget。
+- [x] 搜索页把 `queryId` 写入 URL，并用 `sessionStorage` 缓存首页结果，避免从分析页返回时重复请求和重复写搜索历史。
+- [ ] 待验证：跨用户开 session、预算重新分析、返回搜索页不重复请求。
