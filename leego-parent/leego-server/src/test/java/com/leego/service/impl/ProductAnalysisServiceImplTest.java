@@ -6,12 +6,14 @@ import com.leego.analysis.support.AnalysisSemanticCacheService;
 import com.leego.analysis.support.AnalysisSnapshotPayload;
 import com.leego.analysis.support.AnalysisSnapshotService;
 import com.leego.analysis.agent.ProductAnalysisAgentService;
+import com.leego.analysis.scoring.LigouValueCalculator;
 import com.leego.entity.Product;
 import com.leego.entity.ProductAiAnalysis;
 import com.leego.mapper.ProductAiAnalysisMapper;
 import com.leego.records.ProductAnalyzeVO;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,7 +35,8 @@ class ProductAnalysisServiceImplTest {
         AnalysisSnapshotService snapshotService = mock(AnalysisSnapshotService.class);
         ProductAiAnalysisMapper analysisMapper = mock(ProductAiAnalysisMapper.class);
         ProductAnalysisServiceImpl service = new ProductAnalysisServiceImpl(
-                contextFactory, semanticCacheService, agentService, snapshotService, analysisMapper);
+                contextFactory, semanticCacheService, agentService, snapshotService, analysisMapper,
+                new LigouValueCalculator());
 
         AnalysisContext context = new AnalysisContext(
                 40L, 7L, "q_1", "无线耳机", null, mock(Product.class), List.of(), null,
@@ -59,5 +62,48 @@ class ProductAnalysisServiceImplTest {
         verify(agentService, never()).analyze(any());
         verify(analysisMapper).selectLatestByProductQueryUser(40L, 7L, "q_1");
         verify(analysisMapper, never()).insert(any());
+    }
+
+    @Test
+    void restoresLatestSnapshotWithItsOwnBudgetWhenBudgetIsOmitted() {
+        ProductAnalysisAgentResult.ContextFactory contextFactory = mock(ProductAnalysisAgentResult.ContextFactory.class);
+        AnalysisSemanticCacheService semanticCacheService = mock(AnalysisSemanticCacheService.class);
+        ProductAnalysisAgentService agentService = mock(ProductAnalysisAgentService.class);
+        AnalysisSnapshotService snapshotService = mock(AnalysisSnapshotService.class);
+        ProductAiAnalysisMapper analysisMapper = mock(ProductAiAnalysisMapper.class);
+        ProductAnalysisServiceImpl service = new ProductAnalysisServiceImpl(
+                contextFactory, semanticCacheService, agentService, snapshotService, analysisMapper,
+                new LigouValueCalculator());
+
+        Product product = mock(Product.class);
+        // 搜索记录里没有预算，但上次分析是补填 500 后生成的快照
+        AnalysisContext searchContext = new AnalysisContext(
+                40L, 7L, "q_1", "无线耳机", null, product, List.of(), null,
+                "商品信息", "缓存内容", "NO_BUDGET", "content-v1", "price-v1");
+        AnalysisContext snapshotContext = new AnalysisContext(
+                40L, 7L, "q_1", "无线耳机", BigDecimal.valueOf(500), product, List.of(), null,
+                "商品信息", "缓存内容", "301-500", "content-v1", "price-v1");
+
+        ProductAiAnalysis existing = new ProductAiAnalysis();
+        existing.setAnalysisId("a_existing");
+        existing.setBudget(BigDecimal.valueOf(500));
+        AnalysisSnapshotPayload payload = new AnalysisSnapshotPayload(
+                null, null, "上次的分析", List.of(), List.of(), List.of(), List.of(), List.of(),
+                null, null, null);
+        AnalysisSnapshotService.Snapshot reused = new AnalysisSnapshotService.Snapshot(
+                existing, payload, false, null);
+
+        when(contextFactory.create(40L, 7L, "q_1")).thenReturn(searchContext);
+        when(contextFactory.create(40L, 7L, "q_1", 500.0)).thenReturn(snapshotContext);
+        when(analysisMapper.selectLatestByProductQueryUser(40L, 7L, "q_1")).thenReturn(existing);
+        when(snapshotService.reuseExisting(existing)).thenReturn(reused);
+
+        ProductAnalyzeVO result = service.analyzeProduct(40L, 7L, "q_1");
+
+        assertEquals("a_existing", result.getAnalysisId());
+        assertEquals(500.0, result.getBudget());
+        verify(snapshotService).reuseExisting(existing);
+        verify(semanticCacheService, never()).find(any());
+        verify(agentService, never()).analyze(any());
     }
 }

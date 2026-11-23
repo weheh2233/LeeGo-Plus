@@ -19,10 +19,14 @@ public interface ProductAnalysisService {
      * @param productId 商品ID（必需）
      * @param userId 用户ID（从JWT获取，必需）
      * @param queryId 关联的搜索ID（必需）
-     * @param budget 从搜索记录读取的用户预算
+     * @param budget 本次分析预算；为空时使用搜索记录中的预算
      * @return 商品分析结果
      */
-    ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId);
+    ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId, Double budget);
+
+    default ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId) {
+        return analyzeProduct(productId, userId, queryId, null);
+    }
 
     /**
      * 批量分析商品

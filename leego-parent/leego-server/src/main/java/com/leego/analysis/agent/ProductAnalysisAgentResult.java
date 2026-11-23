@@ -39,8 +39,15 @@ public record ProductAnalysisAgentResult(
         private final PlatformPriceMapper platformPriceMapper;
 
         public AnalysisContext create(Long productId, Long userId, String queryId) {
+            return create(productId, userId, queryId, null);
+        }
+
+        public AnalysisContext create(Long productId, Long userId, String queryId, Double budgetOverride) {
             if (productId == null || productId <= 0 || userId == null || queryId == null || queryId.isBlank()) {
                 throw new IllegalArgumentException("商品ID和搜索上下文不能为空");
+            }
+            if (budgetOverride != null && (!Double.isFinite(budgetOverride) || budgetOverride <= 0)) {
+                throw new IllegalArgumentException("本次分析预算必须是大于 0 的有限数值");
             }
 
             String normalizedQueryId = queryId.trim();
@@ -51,7 +58,7 @@ public record ProductAnalysisAgentResult(
             if (!containsProductId(searchRecord.getResultProductIds(), productId)) {
                 throw new IllegalArgumentException("商品不属于当前搜索结果");
             }
-            Double budgetValue = searchRecord.getBudget();
+            Double budgetValue = budgetOverride != null ? budgetOverride : searchRecord.getBudget();
             if (budgetValue != null && budgetValue <= 0) {
                 throw new IllegalArgumentException("预算必须大于 0");
             }
