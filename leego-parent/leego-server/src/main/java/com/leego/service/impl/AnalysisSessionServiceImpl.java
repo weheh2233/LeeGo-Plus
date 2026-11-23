@@ -1,5 +1,6 @@
 package com.leego.service.impl;
 
+import com.leego.analysis.session.state.AnalysisSessionTurnPersistenceService;
 import com.leego.dto.AnalysisSessionMessageRequest;
 import com.leego.analysis.session.state.AnalysisSessionAction;
 import com.leego.analysis.session.agent.AnalysisSessionAgentTools;
@@ -133,7 +134,8 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         if (analysisId == null || analysisId.isBlank()) {
             throw new IllegalArgumentException("分析ID不能为空");
         }
-        ProductAiAnalysis analysis = requireOwnedAnalysis(userId, analysisId);
+        // 分析结果是可共享的 artifact：会话归属看 session.user_id，不要求 analysis 属于当前用户。
+        ProductAiAnalysis analysis = requireExistingAnalysis(analysisId);
 
         AnalysisSession session = sessionMapper.selectByUserIdAndAnalysisId(userId, analysis.getAnalysisId());
         if (session == null) {
@@ -271,7 +273,7 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
             messageMapper.updateResult(assistantMessage);
         }
 
-        ProductAiAnalysis analysis = requireOwnedAnalysis(userId, session.getAnalysisId());
+        ProductAiAnalysis analysis = requireExistingAnalysis(session.getAnalysisId());
         Product currentProduct = productMapper.selectById(analysis.getProductId());
         if (currentProduct == null) {
             throw new IllegalStateException("首次分析关联的商品不存在");
@@ -798,10 +800,13 @@ public class AnalysisSessionServiceImpl implements AnalysisSessionService {
         }
     }
 
-    private ProductAiAnalysis requireOwnedAnalysis(Long userId, String analysisId) {
-        ProductAiAnalysis analysis = analysisMapper.selectOwnedByAnalysisId(analysisId, userId);
+    private ProductAiAnalysis requireExistingAnalysis(String analysisId) {
+        if (analysisId == null || analysisId.isBlank()) {
+            throw new IllegalArgumentException("分析ID不能为空");
+        }
+        ProductAiAnalysis analysis = analysisMapper.selectByAnalysisId(analysisId);
         if (analysis == null) {
-            throw new SecurityException("分析结果不存在或无权访问");
+            throw new SecurityException("分析结果不存在");
         }
         return analysis;
     }

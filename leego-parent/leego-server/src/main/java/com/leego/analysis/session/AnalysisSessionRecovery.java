@@ -1,4 +1,4 @@
-package com.leego.service.impl;
+package com.leego.analysis.session;
 
 import com.leego.mapper.AnalysisSessionMessageMapper;
 import lombok.RequiredArgsConstructor;
