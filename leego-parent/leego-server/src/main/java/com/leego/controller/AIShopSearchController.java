@@ -87,7 +87,7 @@ public class AIShopSearchController {
     /**
      * AI深度决策分析（同步接口）
      *
-     * @param request 分析请求（只包含 productId, queryId）
+     * @param request 分析请求（productId、queryId 和可选的本次分析预算）
      * @param httpRequest HTTP请求（用于获取 JWT 中的 userId）
      * @return 商品分析结果
      */
@@ -111,7 +111,8 @@ public class AIShopSearchController {
             ProductAnalyzeVO result = productAnalysisService.analyzeProduct(
                     request.getProductId(),
                     userId,
-                    request.getQueryId()
+                    request.getQueryId(),
+                    request.getBudget()
             );
 
             log.info("商品分析成功: userId={}, productId={}, ligouValue={}",
@@ -182,7 +183,7 @@ public class AIShopSearchController {
                     return;
                 }
                 ProductAnalyzeVO result = productAnalysisService.analyzeProduct(
-                        request.getProductId(), userId, request.getQueryId());
+                        request.getProductId(), userId, request.getQueryId(), request.getBudget());
                 if (!sendAnalysisStatus(emitter, clientClosed, "scoring", "正在计算理购值与风险结论")) {
                     return;
                 }
