@@ -17,6 +17,7 @@ import {
   FavoriteItem, 
   AddFavoriteRequest, 
   HistoryItem,
+  AnalysisHistoryItem,
   UpdateProfileRequest,
   UserInfo,
   UpdatePasswordRequest,
@@ -348,6 +349,20 @@ export const removeHistory = async (historyId: number): Promise<ApiResponse<null
 export const clearAllHistory = async (): Promise<ApiResponse<null>> => {
   return apiClient.request<null>('/history/browse/clear', {
     method: 'DELETE',
+    requireAuth: true,
+  });
+};
+
+export const getAnalysisHistoryList = async (pageNum?: number, pageSize?: number): Promise<ApiResponse<PageResult<AnalysisHistoryItem>>> => {
+  const params = new URLSearchParams();
+  if (pageNum) params.append('pageNum', pageNum.toString());
+  if (pageSize) params.append('pageSize', pageSize.toString());
+
+  const queryString = params.toString();
+  const url = queryString ? `/history/analysis?${queryString}` : '/history/analysis';
+
+  return apiClient.request<PageResult<AnalysisHistoryItem>>(url, {
+    method: 'GET',
     requireAuth: true,
   });
 };

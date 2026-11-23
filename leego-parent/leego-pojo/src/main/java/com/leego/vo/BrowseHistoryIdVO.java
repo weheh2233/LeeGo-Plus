@@ -32,6 +32,12 @@ public class BrowseHistoryIdVO implements Serializable {
     /** 搜索结果的商品ID列表（JSON字符串） */
     private String resultProductIds;
 
+    /** 该搜索上下文下最近一次深度分析的商品ID；没有分析过时为空 */
+    private Long lastAnalyzedProductId;
+
+    /** 本次搜索使用的预算；恢复搜索结果时必须一并带回 */
+    private Double budget;
+
     /** 历史列表展示时间，优先使用最近活跃时间 */
     private LocalDateTime viewedAt;
 }
