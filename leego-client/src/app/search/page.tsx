@@ -227,13 +227,11 @@ function SearchPageContent() {
     }
     loadedKeyRef.current = key;
 
-    // 返回搜索结果页时优先恢复缓存，避免重复调用搜索接口和重复写入搜索历史。
+    // 只有带着 queryId 回到本页时才复用缓存；从首页发起的新搜索必须请求后端，
+    // 否则同一个词 5 分钟内重复搜索会静默命中缓存、看不见任何请求。
     const cached = readSearchCache(userKey, keyword, budgetParam);
-    if (cached && (!effectiveQueryIdParam || cached.queryId === effectiveQueryIdParam)) {
+    if (cached && effectiveQueryIdParam && cached.queryId === effectiveQueryIdParam) {
       restoreSearchCache(cached);
-      if (!effectiveQueryIdParam) {
-        syncQueryIdToUrl(cached.queryId);
-      }
       return;
     }
 
