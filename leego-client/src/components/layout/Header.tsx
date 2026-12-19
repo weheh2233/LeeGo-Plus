@@ -9,7 +9,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Search, ShoppingBag, User, Heart, History, LogIn, LogOut, Menu, X, Loader2, Sparkles, Info, MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
 
 const NAV_ITEMS = [
   { href: '/', label: '首页' },
@@ -33,8 +32,8 @@ export default function Header() {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      logout();
-      toast.success('已退出登录');
+      // 退出提示由 AuthContext 统一负责，这里重复 toast 会弹两次
+      await logout();
       router.push('/');
     } finally {
       setIsLoggingOut(false);
