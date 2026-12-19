@@ -24,6 +24,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/api/v1/user/login",
                         "/api/v1/user/sms/send",
+                        "/api/v1/user/refresh",
                         "/api/v1/user/password/reset");
 
         // 必须排在 JWT 之后：限流要按 userId 分桶，游客才退回 IP
