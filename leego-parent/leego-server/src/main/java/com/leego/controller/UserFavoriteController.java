@@ -13,6 +13,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 /**
  * 用户收藏控制器
  */
@@ -22,6 +24,15 @@ import org.springframework.web.bind.annotation.*;
 public class UserFavoriteController {
 
     private final UserFavoriteService userFavoriteService;
+
+    /**
+     * 当前用户已收藏的商品 ID，供列表页标记收藏按钮。
+     */
+    @GetMapping("/favorite/ids")
+    public Result<List<Long>> favoriteIds(HttpServletRequest request) {
+        Long tokenUserId = (Long) request.getAttribute("userId");
+        return Result.success(userFavoriteService.listFavoriteIds(tokenUserId));
+    }
 
     /**
      * 新增收藏（商品快照存储）

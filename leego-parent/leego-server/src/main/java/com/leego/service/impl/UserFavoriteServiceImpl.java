@@ -17,11 +17,14 @@ import com.leego.service.UserFavoriteService;
 import com.leego.vo.FavoriteIdVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -40,7 +43,12 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
     private final UserFavoriteMapper userFavoriteMapper;
     private final ProductMapper productMapper;
     private final PlatformPriceMapper platformPriceMapper;
+    private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** 收藏 ID 集合缓存；MySQL 是事实来源，这里只做标记位缓存。 */
+    private static final String FAVORITE_IDS_KEY = "fav:ids:";
+    private static final Duration FAVORITE_IDS_TTL = Duration.ofMinutes(30);
 
     /**
      * 新增收藏
@@ -117,6 +125,8 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
         log.info("收藏成功: userId={}, productId={}, productName={}, minPrice={}",
             tokenUserId, productId, product.getName(), minPrice);
 
+        redisTemplate.delete(FAVORITE_IDS_KEY + tokenUserId);
+
         // 8. 返回结果
         return FavoriteIdVO.builder()
             .favoriteId(userFavorite.getId())
@@ -154,6 +164,37 @@ public class UserFavoriteServiceImpl implements UserFavoriteService {
         }
 
         log.info("取消收藏成功: favoriteId={}, userId={}", favoriteId, tokenUserId);
+        redisTemplate.delete(FAVORITE_IDS_KEY + tokenUserId);
+    }
+
+    /**
+     * 已收藏的商品 ID。先看 Redis Set，未命中再查库并回填；
+     * 空集合用 "0" 占位，避免没有收藏的用户每次页面加载都回查数据库。
+     */
+    @Override
+    public List<Long> listFavoriteIds(Long tokenUserId) {
+        if (tokenUserId == null) {
+            throw new BusinessException(403, "用户未登录");
+        }
+
+        String key = FAVORITE_IDS_KEY + tokenUserId;
+        Set<String> cached = redisTemplate.opsForSet().members(key);
+        if (cached != null && !cached.isEmpty()) {
+            return cached.stream()
+                .map(Long::valueOf)
+                .filter(id -> id > 0)
+                .sorted()
+                .toList();
+        }
+
+        List<Long> ids = userFavoriteMapper.selectProductIdsByUserId(tokenUserId);
+        if (ids.isEmpty()) {
+            redisTemplate.opsForSet().add(key, "0");
+        } else {
+            redisTemplate.opsForSet().add(key, ids.stream().map(String::valueOf).toArray(String[]::new));
+        }
+        redisTemplate.expire(key, FAVORITE_IDS_TTL);
+        return ids;
     }
 
     /**

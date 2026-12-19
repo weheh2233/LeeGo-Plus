@@ -7,6 +7,8 @@ import com.leego.dto.PageQuery;
 import com.leego.result.PageResult;
 import com.leego.vo.FavoriteIdVO;
 
+import java.util.List;
+
 /**
  * 用户收藏服务接口
  */
@@ -37,4 +39,9 @@ public interface UserFavoriteService {
      * @return 分页收藏列表
      */
     PageResult<FavoriteIdVO> getFavoriteList(PageQuery pageQuery, Long tokenUserId);
+
+    /**
+     * 查询用户已收藏的商品 ID，供前端标记收藏按钮。
+     */
+    List<Long> listFavoriteIds(Long tokenUserId);
 }

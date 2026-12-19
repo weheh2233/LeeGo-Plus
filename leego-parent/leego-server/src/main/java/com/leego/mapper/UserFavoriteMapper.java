@@ -59,4 +59,9 @@ public interface UserFavoriteMapper {
      * @return 收藏总数
      */
     long countByUserId(@Param("userId") Long userId);
+
+    /**
+     * 查询用户收藏的商品 ID，用于前端标记收藏状态。
+     */
+    List<Long> selectProductIdsByUserId(@Param("userId") Long userId);
 }
