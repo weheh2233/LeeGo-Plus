@@ -68,7 +68,9 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         }
 
         Policy policy = Policy.of(request.getRequestURI());
-        if (policy == null) {
+        // 现有策略都只针对写操作：GET /analysis-sessions/{id}/messages 是读历史，
+        // 如果也按 POST 计入日配额，翻一次历史就烧掉一轮追问额度。
+        if (policy == null || !"POST".equalsIgnoreCase(request.getMethod())) {
             return true;
         }
 
