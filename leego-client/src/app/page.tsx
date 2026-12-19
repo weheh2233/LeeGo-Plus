@@ -221,7 +221,8 @@ export default function HomePage() {
                                                         </div>
                                                     </div>}
                                                     {}
-                                                    {showSuggestions && <div className="fixed inset-0 z-[105]" onClick={() => setShowSuggestions(false)} />}
+                                                    {/* 遮罩要和下拉面板同时出现，否则输入关键词后它会盖住搜索按钮 */}
+                                                    {showSuggestions && !keyword && <div className="fixed inset-0 z-[105]" onClick={() => setShowSuggestions(false)} />}
                                                 </> : searchType === "budget" ? <>
                                                     <div className="flex items-center w-full">
                                                         <Search
@@ -244,6 +245,7 @@ export default function HomePage() {
                                             <Button
                                                 type="submit"
                                                 size="lg"
+                                                onMouseDown={() => setShowSuggestions(false)}
                                                 className="h-12 px-8 bg-gradient-to-r from-[#1677ff] to-[#0958d9] hover:from-[#0958d9] hover:to-[#003eb3] shadow-lg hover:shadow-xl transition-all">
                                                 <Search className="w-5 h-5 mr-2" />
                                                 <span className="hidden sm:inline">搜索</span>
