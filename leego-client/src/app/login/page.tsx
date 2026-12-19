@@ -62,8 +62,7 @@ function LoginPageContent() {
       const response = await sendSms({ phone: formData.account, type: 2 }); // 添加type参数
       
       if (response.code === RESULT_CODE.SUCCESS) {
-        // 验证码不返回前端，演示环境需从后端日志读取
-        toast.success("验证码已发送，请查看服务端日志（演示环境）");
+        toast.success("验证码已发送");
         
         // 开始倒计时
         setCountdown(60);

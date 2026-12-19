@@ -45,7 +45,7 @@ export default function ResetPasswordPage() {
       const response = await sendSms({ phone: formData.phone, type: 3 }); // 添加type参数
       
       if (response.code === 200) {
-        toast.success("验证码已发送，请查看服务端日志（演示环境）");
+        toast.success("验证码已发送");
         // 开始倒计时
         setCountdown(60);
         const timer = setInterval(() => {
