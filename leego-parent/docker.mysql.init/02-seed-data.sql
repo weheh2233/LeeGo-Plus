@@ -1223,4 +1223,20 @@ SET description = '合规风险测试样本，刻意使用高争议宣传语，�
     specification = JSON_OBJECT('测试重点', '宣传风险、证据缺口', '备注', '仅用于开发测试')
 WHERE product_code = '58';
 
+-- -----------------------------------------------------
+-- 演示账号
+-- admin / Admin@2026（管理员，跳过 VIP 校验）
+-- vip_demo、demo_a、demo_b / Demo@2026（vip_demo 带 90 天 VIP）
+-- 该段可单独执行；重复执行会因 username 唯一键冲突而失败。
+-- -----------------------------------------------------
+INSERT INTO `user` (username, phone, email, password_hash, role, status) VALUES
+('admin',    '13800000001', 'admin@leego.demo',  'ce5dec5f7d5cda41bd625bd6a23bb9aa', 1, 1),
+('vip_demo', '13800000002', 'vip@leego.demo',    '793239beed23cff0a99388438be89eae', 0, 1),
+('demo_a',   '13800000003', 'demo_a@leego.demo', '793239beed23cff0a99388438be89eae', 0, 1),
+('demo_b',   '13800000004', 'demo_b@leego.demo', '793239beed23cff0a99388438be89eae', 0, 1);
+
+INSERT INTO `user_vip` (user_id, status, start_at, expires_at)
+SELECT id, 1, NOW(), DATE_ADD(NOW(), INTERVAL 90 DAY)
+FROM `user` WHERE phone = '13800000002';
+
 -- 导入完成
