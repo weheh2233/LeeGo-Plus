@@ -103,5 +103,8 @@ public class ProductAnalyzeVO {
         private String scope;
         private String title;
         private String content;
+        private String sourceFile;
+        private String sourceUrl;
+        private Integer chunkIndex;
     }
 }

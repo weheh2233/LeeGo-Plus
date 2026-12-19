@@ -145,7 +145,7 @@ leego:
   analysis:
     prompt-version: product-analysis-agent-v2
     scoring-version: ligou-umw-v1
-    evidence-index-version: analysis-evidence-v3-mock
+    evidence-index-version: analysis-evidence-v4-law
     session:
       sse-timeout-millis: ${ANALYSIS_SESSION_SSE_TIMEOUT_MILLIS:180000}
       heartbeat-interval-millis: ${ANALYSIS_SESSION_HEARTBEAT_INTERVAL_MILLIS:15000}
@@ -162,5 +162,5 @@ leego:
       similarity-threshold: 0.88
       ttl-seconds: 604800
     evidence:
-      index-name: analysis-evidence-index-v1
+      index-name: analysis-evidence-index-v2
       prefix: "analysis-evidence:"

@@ -135,7 +135,8 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
                 .toList();
         List<ProductAnalyzeVO.EvidenceInfo> evidence = safeList(payload.usedEvidence()).stream()
                 .map(item -> new ProductAnalyzeVO.EvidenceInfo(
-                        item.evidenceId(), item.scope(), item.title(), item.content()))
+                        item.evidenceId(), item.scope(), item.title(), item.content(),
+                        item.sourceFile(), item.sourceUrl(), item.chunkIndex()))
                 .toList();
 
         Double budget = context.budget() == null ? null : context.budget().doubleValue();

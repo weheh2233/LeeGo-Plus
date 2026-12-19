@@ -206,6 +206,9 @@ export interface ProductAnalyzeResponse {
     scope: string;
     title: string;
     content: string;
+    sourceFile?: string | null;
+    sourceUrl?: string | null;
+    chunkIndex?: number | null;
   }[];
   usedEvidenceIds?: string[];
   missingEvidence?: string[];

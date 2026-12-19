@@ -73,8 +73,31 @@ public class EvidenceSearchService {
                 "LAW".equals(type == null ? "" : type.toString()) ? "GLOBAL" : "PRODUCT",
                 title == null ? "" : title.toString(),
                 document.getText(),
-                document.getScore()
+                document.getScore(),
+                metadataText(document, "sourceFile"),
+                metadataText(document, "sourceUrl"),
+                metadataIndex(document, "chunkIndex")
         );
+    }
+
+    private String metadataText(Document document, String key) {
+        Object value = document.getMetadata().get(key);
+        return value == null ? null : value.toString();
+    }
+
+    private Integer metadataIndex(Document document, String key) {
+        Object value = document.getMetadata().get(key);
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text && !text.isBlank()) {
+            try {
+                return Integer.valueOf(text.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private String normalizeScope(String scope) {

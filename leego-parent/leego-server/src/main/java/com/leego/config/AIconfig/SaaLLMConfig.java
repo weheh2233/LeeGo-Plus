@@ -121,7 +121,9 @@ public class SaaLLMConfig {
                 RedisVectorStore.MetadataField.tag("documentType"),
                 RedisVectorStore.MetadataField.numeric("productId"),
                 RedisVectorStore.MetadataField.tag("title"),
-                RedisVectorStore.MetadataField.tag("sourceFile")
+                RedisVectorStore.MetadataField.tag("sourceFile"),
+                RedisVectorStore.MetadataField.tag("sourceUrl"),
+                RedisVectorStore.MetadataField.numeric("chunkIndex")
         );
 
         return RedisVectorStore.builder(jedisPooled, embeddingModel)
