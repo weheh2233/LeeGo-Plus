@@ -31,7 +31,7 @@ public class AnalysisSessionAgentTools {
     /** 单次模型尝试允许调用上下文更新 Tool 的最大次数。 */
     private static final int MAX_UPDATE_CALLS = 6;
     /** 单次模型尝试允许调用证据检索 Tool 的最大次数。 */
-    private static final int MAX_EVIDENCE_SEARCH_CALLS = 2;
+    private static final int MAX_EVIDENCE_SEARCH_CALLS = 1;
 
     /** 本轮待提交业务状态和消息元数据。 */
     private final AnalysisSessionTurnContext turnContext;
@@ -242,7 +242,8 @@ public class AnalysisSessionAgentTools {
             throw new IllegalStateException("已登记采用证据，不能再次检索");
         }
         if (evidenceSearchCount >= MAX_EVIDENCE_SEARCH_CALLS) {
-            throw new IllegalStateException("SearchEvidence 每次生成最多调用两次");
+            // 已经检索过一次：复用结果而不是抛错，避免模型重复检索把首字延迟拉长
+            return List.copyOf(returnedEvidence.values());
         }
         evidenceSearchCount++;
         long startNanos = System.nanoTime();
