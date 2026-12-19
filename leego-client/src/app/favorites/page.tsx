@@ -11,6 +11,7 @@ import { Star, ShoppingCart, ExternalLink, Trash2, ChevronLeft, ChevronRight } f
 import { getFavoriteList, removeFavorite, searchProducts } from '@/lib/api';
 import { FavoriteItem, PageResult } from '@/types/api';
 import { useAuth } from "@/contexts/AuthContext";
+import { useFavorites } from "@/contexts/FavoritesContext";
 import { toast } from "sonner";
 import { HoverPreview } from "@/components/ui/hover-preview";
 import { RESULT_CODE } from '@/config/api';
@@ -26,6 +27,7 @@ export default function FavoritesPage() {
     totalPages: 0
   });
   const { user } = useAuth();
+  const { unmarkFavorite } = useFavorites();
 
   const loadFavorites = useCallback(async (pageNum: number = 1) => {
     console.log("Loading favorites for user:", user);
@@ -78,7 +80,7 @@ export default function FavoritesPage() {
     loadFavorites(pagination.pageNum);
   }, [loadFavorites, pagination.pageNum]);
 
-  const handleRemoveFavorite = async (favoriteId: number) => {
+  const handleRemoveFavorite = async (favoriteId: number, productId: number) => {
     if (!user) {
       toast.error("请先登录");
       router.push("/login");
@@ -89,6 +91,7 @@ export default function FavoritesPage() {
       const response = await removeFavorite(favoriteId);
 
       if (response.code === RESULT_CODE.SUCCESS) {
+        unmarkFavorite(productId);
         toast.success("已取消收藏");
         await loadFavorites(pagination.pageNum);
       } else {
@@ -276,7 +279,7 @@ export default function FavoritesPage() {
                       <Button 
                         variant="outline" 
                         size="icon"
-                        onClick={() => handleRemoveFavorite(item.favoriteId)}
+                        onClick={() => handleRemoveFavorite(item.favoriteId, item.productId)}
                         title="移除收藏"
                       >
                         <Trash2 className="w-4 h-4 text-red-500" />

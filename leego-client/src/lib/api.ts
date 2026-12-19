@@ -322,6 +322,13 @@ export const analyzeRecommendedProduct = async (
 };
 
 // 用户数据相关API
+export const getFavoriteIds = async (): Promise<ApiResponse<number[]>> => {
+  return apiClient.request<number[]>('/favorite/ids', {
+    method: 'GET',
+    requireAuth: true,
+  });
+};
+
 export const getFavoriteList = async (pageNum?: number, pageSize?: number): Promise<ApiResponse<PageResult<FavoriteItem>>> => {
   const params = new URLSearchParams();
   if (pageNum) params.append('pageNum', pageNum.toString());

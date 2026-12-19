@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Search, ShoppingCart, Star, TrendingDown, TrendingUp, ExternalLink, RefreshCw } from "lucide-react";
-import { searchProducts, addFavorite, getFavoriteList } from "@/lib/api";
+import { searchProducts, addFavorite } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
+import { useFavorites } from "@/contexts/FavoritesContext";
 import { toast } from "sonner";
 import { Product, PlatformPrice } from '@/types/api';
 import { Suspense } from 'react';
@@ -79,8 +80,8 @@ function SearchPageContent() {
   const [pageSize, setPageSize] = useState(3);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const { user, isLoading: authLoading } = useAuth();
+  const { isFavorite, markFavorite } = useFavorites();
   const userKey = user?.userId != null ? String(user.userId) : 'guest';
   const abortControllerRef = useRef<AbortController | null>(null);
   /** 首次搜索返回的 queryId，换一批时复用；放 ref 是为了不进入 performSearch 依赖导致重复请求。 */
@@ -109,22 +110,6 @@ function SearchPageContent() {
     params.set('queryId', nextQueryId);
     router.replace(`/search?${params.toString()}`, { scroll: false });
   }, [budgetParam, keyword, router]);
-
-  const loadFavoriteIds = useCallback(async () => {
-    if (!user) {
-      setFavoriteIds([]);
-      return;
-    }
-    try {
-      const response = await getFavoriteList(1, 200);
-      if (response.code === RESULT_CODE.SUCCESS) {
-        const favorites = response.data?.records || response.data?.list || [];
-        setFavoriteIds(favorites.map((item) => item.productId));
-      }
-    } catch {
-      // 收藏状态标记加载失败不影响搜索结果展示。
-    }
-  }, [user]);
 
   /** targetPage 为 1 表示新搜索，大于 1 表示在首次搜索的会话内换一批。 */
   const performSearch = useCallback(async (targetPage: number) => {
@@ -266,10 +251,6 @@ function SearchPageContent() {
     );
   }, [user, analyzeProductId, loading, queryId, products, budgetParam, router]);
 
-  useEffect(() => {
-    void loadFavoriteIds();
-  }, [loadFavoriteIds]);
-
   const handleAnalyze = (product: Product) => {
     if (!user) {
       const back = new URLSearchParams({ keyword, analyze: String(product.productId) });
@@ -303,10 +284,10 @@ function SearchPageContent() {
       const response = await addFavorite({ productId: product.productId });
 
       if (response.code === RESULT_CODE.SUCCESS) {
-        setFavoriteIds((current) => current.includes(product.productId) ? current : [...current, product.productId]);
+        markFavorite(product.productId);
         toast.success("已添加到收藏");
       } else if (response.message?.includes("已在收藏夹")) {
-        setFavoriteIds((current) => current.includes(product.productId) ? current : [...current, product.productId]);
+        markFavorite(product.productId);
         toast.info("这个商品已经收藏过了");
       } else {
         toast.error(response.message || "添加收藏失败");
@@ -359,7 +340,7 @@ function SearchPageContent() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {products.length > 0 ? (
               products.map((product, index) => {
-                const favorited = favoriteIds.includes(product.productId);
+                const favorited = isFavorite(product.productId);
                 return (
                   <Card key={index} className="overflow-visible group hover:shadow-lg transition-shadow">
                     <div className="relative rounded-t-xl">

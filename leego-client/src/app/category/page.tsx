@@ -9,9 +9,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { searchProducts, addFavorite, getFavoriteList } from '@/lib/api';
+import { searchProducts, addFavorite } from '@/lib/api';
 import { Product } from '@/types/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFavorites } from '@/contexts/FavoritesContext';
 import { toast } from 'sonner';
 import { RESULT_CODE } from '@/config/api';
 
@@ -37,6 +38,7 @@ function CategoryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
+  const { isFavorite, markFavorite } = useFavorites();
   const categoryId = searchParams.get('id') || '';
   const categoryName = searchParams.get('name') || CATEGORY_NAMES[categoryId] || categoryId;
   const [keyword, setKeyword] = useState(categoryName);
@@ -44,24 +46,6 @@ function CategoryContent() {
   const [queryId, setQueryId] = useState('');
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
-  const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
-
-  const loadFavoriteIds = useCallback(async () => {
-    if (!user) {
-      setFavoriteIds([]);
-      return;
-    }
-    try {
-      const response = await getFavoriteList(1, 200);
-      if (response.code === RESULT_CODE.SUCCESS) {
-        const favorites = response.data?.records || response.data?.list || [];
-        setFavoriteIds(favorites.map((item) => item.productId));
-      }
-    } catch {
-      // 收藏状态标记加载失败不影响分类商品展示。
-    }
-  }, [user]);
-
   const loadProducts = useCallback(async (value: string) => {
     const normalized = value.trim();
     if (!normalized) return;
@@ -90,10 +74,6 @@ function CategoryContent() {
     void loadProducts(categoryName);
   }, [categoryName, loadProducts]);
 
-  useEffect(() => {
-    void loadFavoriteIds();
-  }, [loadFavoriteIds]);
-
   const handleSearch = (event: React.FormEvent) => {
     event.preventDefault();
     void loadProducts(keyword);
@@ -108,10 +88,10 @@ function CategoryContent() {
     try {
       const response = await addFavorite({ productId: product.productId });
       if (response.code === RESULT_CODE.SUCCESS) {
-        setFavoriteIds((current) => current.includes(product.productId) ? current : [...current, product.productId]);
+        markFavorite(product.productId);
         toast.success('已添加到收藏');
       } else if (response.message?.includes('已在收藏夹')) {
-        setFavoriteIds((current) => current.includes(product.productId) ? current : [...current, product.productId]);
+        markFavorite(product.productId);
         toast.info('这个商品已经收藏过了');
       } else {
         toast.error(response.message || '收藏失败');
@@ -162,7 +142,7 @@ function CategoryContent() {
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {products.map((product) => {
                 const price = minPrice(product);
-                const favorited = favoriteIds.includes(product.productId);
+                const favorited = isFavorite(product.productId);
                 return (
                   <Card key={product.productId} className="overflow-hidden border-slate-200 bg-white">
                     <div className="relative flex h-48 items-center justify-center bg-slate-100">
