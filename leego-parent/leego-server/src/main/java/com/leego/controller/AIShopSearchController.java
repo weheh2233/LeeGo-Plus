@@ -11,13 +11,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 
@@ -28,6 +31,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RestController
 @RequestMapping("/api/v1/product")
 public class AIShopSearchController {
+
+    @Autowired
+    @Qualifier("analysisExecutor")
+    private ExecutorService analysisExecutor;
 
     @Autowired
     private AIShopSearchService aiShopSearchService;
@@ -160,55 +167,71 @@ public class AIShopSearchController {
             return emitter;
         }
 
-        emitter.onTimeout(() -> {
-            clientClosed.set(true);
-            completeQuietly(emitter);
-        });
-        emitter.onError(error -> {
-            // 浏览器关闭、刷新或前端 abort 都会走到这里，属于正常断开，不按服务端故障处理。
-            clientClosed.set(true);
-            log.debug("商品分析 SSE 连接已断开: productId={}", request.getProductId(), error);
-        });
+
+
+
 
         if (!sendAnalysisStatus(emitter, clientClosed, "queued", "已接收分析任务")) {
             completeQuietly(emitter);
             return emitter;
         }
-        CompletableFuture.runAsync(() -> {
-            try {
-                if (!sendAnalysisStatus(emitter, clientClosed, "context", "正在读取商品信息与搜索条件")) {
-                    return;
+        Future<?> future ;
+
+        try {
+            future=analysisExecutor.submit(() -> {
+                try {
+                    if (!sendAnalysisStatus(emitter, clientClosed, "context", "正在读取商品信息与搜索条件")) {
+                        return;
+                    }
+                    if (!sendAnalysisStatus(emitter, clientClosed, "evidence", "正在检索商品证据与平台价格")) {
+                        return;
+                    }
+                    // 通道已断时不再调用分析服务，避免客户端离开后继续消耗模型 token。
+                    if (clientClosed.get()) {
+                        return;
+                    }
+                    ProductAnalyzeVO result = productAnalysisService.analyzeProduct(
+                            request.getProductId(), userId, request.getQueryId(), request.getBudget());
+                    if (!sendAnalysisStatus(emitter, clientClosed, "scoring", "正在计算理购值与风险结论")) {
+                        return;
+                    }
+                    emitter.send(SseEmitter.event()
+                            .name("result")
+                            .data(Result.success(result), MediaType.APPLICATION_JSON));
+                    emitter.send(SseEmitter.event().name("done").data(Map.of("complete", true)));
+                    emitter.complete();
+                    log.info("商品分析 SSE 完成: userId={}, productId={}, ligouValue={}",
+                            userId, request.getProductId(), result.getLigouValue());
+                } catch (Exception error) {
+                    if (clientClosed.get() || isClientDisconnected(error)) {
+                        clientClosed.set(true);
+                        log.debug("商品分析 SSE 因客户端断开而终止: productId={}", request.getProductId());
+                        completeQuietly(emitter);
+                        return;
+                    }
+                    log.error("商品分析 SSE 失败: productId={}", request.getProductId(), error);
+                    sendAnalysisError(emitter, 500, "商品分析服务调用失败，请稍后再试");
                 }
-                if (!sendAnalysisStatus(emitter, clientClosed, "evidence", "正在检索商品证据与平台价格")) {
-                    return;
-                }
-                // 通道已断时不再调用分析服务，避免客户端离开后继续消耗模型 token。
-                if (clientClosed.get()) {
-                    return;
-                }
-                ProductAnalyzeVO result = productAnalysisService.analyzeProduct(
-                        request.getProductId(), userId, request.getQueryId(), request.getBudget());
-                if (!sendAnalysisStatus(emitter, clientClosed, "scoring", "正在计算理购值与风险结论")) {
-                    return;
-                }
-                emitter.send(SseEmitter.event()
-                        .name("result")
-                        .data(Result.success(result), MediaType.APPLICATION_JSON));
-                emitter.send(SseEmitter.event().name("done").data(Map.of("complete", true)));
-                emitter.complete();
-                log.info("商品分析 SSE 完成: userId={}, productId={}, ligouValue={}",
-                        userId, request.getProductId(), result.getLigouValue());
-            } catch (Exception error) {
-                if (clientClosed.get() || isClientDisconnected(error)) {
-                    clientClosed.set(true);
-                    log.debug("商品分析 SSE 因客户端断开而终止: productId={}", request.getProductId());
-                    completeQuietly(emitter);
-                    return;
-                }
-                log.error("商品分析 SSE 失败: productId={}", request.getProductId(), error);
-                sendAnalysisError(emitter, 500, "商品分析服务调用失败，请稍后再试");
-            }
+
+            });
+        } catch (RejectedExecutionException e) {
+            sendAnalysisError(emitter,429,"当前分析任务较多，请稍后再试");
+            return  emitter;
+        }
+
+
+        emitter.onTimeout(() -> {
+            clientClosed.set(true);
+            future.cancel(true);
+            completeQuietly(emitter);
         });
+        emitter.onError(error -> {
+            // 浏览器关闭、刷新或前端 abort 都会走到这里，属于正常断开，不按服务端故障处理。
+            clientClosed.set(true);
+            future.cancel(true);
+            log.debug("商品分析 SSE 连接已断开: productId={}", request.getProductId(), error);
+        });
+
         return emitter;
     }
 

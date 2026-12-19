@@ -15,6 +15,11 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
 
 /**
  * OpenAI 兼容协议的聊天模型配置。
@@ -49,13 +54,15 @@ public class OpenAiCompatibleChatConfig {
     private String analysisCompletionsPath;
 
     @Bean("homeChatModel")
-    public ChatModel homeChatModel(ObservationRegistry observationRegistry) {
-        return createChatModel(homeChatBaseUrl, homeChatApiKey, homeChatModelName, homeChatCompletionsPath, 0.7, observationRegistry);
+    public ChatModel homeChatModel(ObservationRegistry observationRegistry, RestClient.Builder restClientBuilder) {
+        return createChatModel(homeChatBaseUrl, homeChatApiKey, homeChatModelName, homeChatCompletionsPath,
+                0.7, observationRegistry, restClientBuilder);
     }
 
     @Bean("analysisChatModel")
-    public ChatModel analysisChatModel(ObservationRegistry observationRegistry) {
-        return createChatModel(analysisBaseUrl, analysisApiKey, analysisModelName, analysisCompletionsPath, 0.2, observationRegistry);
+    public ChatModel analysisChatModel(ObservationRegistry observationRegistry, RestClient.Builder restClientBuilder) {
+        return createChatModel(analysisBaseUrl, analysisApiKey, analysisModelName, analysisCompletionsPath,
+                0.2, observationRegistry, restClientBuilder);
     }
 
     @Bean("analysisSessionChatMemory")
@@ -100,7 +107,8 @@ public class OpenAiCompatibleChatConfig {
             String model,
             String completionsPath,
             double temperature,
-            ObservationRegistry observationRegistry
+            ObservationRegistry observationRegistry,
+            RestClient.Builder restClientBuilder
     ) {
         String normalizedApiKey = apiKey == null ? "" : apiKey.trim();
         if (normalizedApiKey.isEmpty()) {
@@ -110,10 +118,18 @@ public class OpenAiCompatibleChatConfig {
             throw new IllegalStateException("LLM API Key 格式错误，不要包含 Bearer 前缀");
         }
 
+        // 同步调用挂在 RestClient 上，给一次模型调用设上限，避免线程被永远挂住
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(Duration.ofSeconds(60));
+
         OpenAiApi api = OpenAiApi.builder()
                 .baseUrl(baseUrl)
                 .apiKey(normalizedApiKey)
                 .completionsPath(completionsPath)
+                .restClientBuilder(restClientBuilder.requestFactory(requestFactory))
                 .build();
 
         OpenAiChatOptions options = OpenAiChatOptions.builder()
