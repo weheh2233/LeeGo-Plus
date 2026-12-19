@@ -31,6 +31,7 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
         if (token != null && token.startsWith("Bearer ")) {
             token = token.substring(7);
         }
+        boolean anonymous = token == null || token.isBlank();
 
         try {
             Claims claims = JwtUtil.parseJWT(jwtProperties.getSecretKey(), token);
@@ -38,8 +39,9 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
             request.setAttribute("username", claims.get("username"));
             return true;
         } catch (Exception ex) {
-            // 游客搜索放行，但上面已经尝试解析 token，登录用户仍然能拿到 userId
-            if (OPTIONAL_AUTH_PATHS.contains(request.getRequestURI())) {
+            // 只有「没带 token」的游客才放行；带了但解析失败说明 token 过期或被篡改，
+            // 这种情况要返回 401 让前端刷新，否则会被静默降级成游客。
+            if (anonymous && OPTIONAL_AUTH_PATHS.contains(request.getRequestURI())) {
                 return true;
             }
             response.setStatus(401);
