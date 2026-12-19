@@ -10,14 +10,18 @@ import com.leego.analysis.support.AnalysisSemanticCacheService;
 import com.leego.analysis.support.AnalysisSnapshotPayload;
 import com.leego.analysis.support.AnalysisSnapshotService;
 import com.leego.entity.ProductAiAnalysis;
+import com.leego.limit.RateLimitService;
 import com.leego.records.ProductAnalyzeVO;
 import com.leego.service.ProductAnalysisService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -36,12 +40,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ProductAnalysisServiceImpl implements ProductAnalysisService {
 
+    /** 每个用户每天最多真正调用模型的次数，命中缓存不计。 */
+    private static final int ANALYZE_DAILY_LIMIT = 20;
+
     private final ProductAnalysisAgentResult.ContextFactory contextFactory;
     private final AnalysisSemanticCacheService semanticCacheService;
     private final ProductAnalysisAgentService agentService;
     private final AnalysisSnapshotService snapshotService;
     private final com.leego.mapper.ProductAiAnalysisMapper analysisMapper;
     private final LigouValueCalculator calculator;
+    private final RateLimitService rateLimitService;
 
     @Override
     public ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId, Double budget) {
@@ -82,7 +90,10 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
                         // A cache hit is already a usable analysis. Copying it would create a
                         // duplicate database row every time another query hit the cache.
                         .map(hit -> snapshotService.reuseExisting(hit.snapshot()))
-                        .orElseGet(() -> snapshotService.saveGenerated(context, agentService.analyze(context)));
+                        .orElseGet(() -> {
+                            requireAnalyzeQuota(userId);
+                            return snapshotService.saveGenerated(context, agentService.analyze(context));
+                        });
             } catch (DuplicateKeyException ex) {
                 // Two requests for the same user/product/query may miss the cache together.
                 // The database uniqueness constraint elects one writer; the other reuses it.
@@ -105,9 +116,18 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
 
         } catch (IllegalArgumentException | SecurityException e) {
             throw e;
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             log.error("商品分析失败: productId={}", productId, e);
             throw new RuntimeException("商品分析失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** 日配额只在真正要调模型时扣，缓存命中不消耗额度。 */
+    private void requireAnalyzeQuota(Long userId) {
+        if (!rateLimitService.consumeDaily("quota:analyze:u" + userId + ":" + LocalDate.now(), ANALYZE_DAILY_LIMIT)) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "今日分析次数已用完，请明天再试");
         }
     }
 

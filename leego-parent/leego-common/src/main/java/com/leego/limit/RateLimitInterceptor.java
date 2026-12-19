@@ -1,0 +1,108 @@
+package com.leego.limit;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leego.result.Result;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+import java.io.IOException;
+import java.time.LocalDate;
+import java.util.function.Predicate;
+
+/**
+ * 按接口策略限流：令牌桶管速率，日配额管总量。
+ * 必须注册在 JWT 拦截器之后，否则拿不到 userId。
+ */
+@Component
+@RequiredArgsConstructor
+public class RateLimitInterceptor implements HandlerInterceptor {
+
+    private final RateLimitService rateLimitService;
+    private final ObjectMapper objectMapper;
+
+    /** dailyLimit=0 表示该接口只限速不限量。 */
+    private enum Policy {
+        CHAT("chat", 10, 10 / 60.0, 50, path -> path.equals("/api/v1/chat")),
+        SEARCH("search", 30, 0.5, 0, path -> path.equals("/api/v1/product/search")),
+        ANALYZE("analyze", 5, 5 / 60.0, 0, path -> path.startsWith("/api/v1/product/analyze")),
+        SESSION("session", 10, 10 / 60.0, 50,
+                path -> path.startsWith("/api/v1/analysis-sessions/") && path.endsWith("/messages"));
+
+        private final String name;
+        private final int capacity;
+        private final double ratePerSecond;
+        private final int dailyLimit;
+        private final Predicate<String> matcher;
+
+        Policy(String name, int capacity, double ratePerSecond, int dailyLimit, Predicate<String> matcher) {
+            this.name = name;
+            this.capacity = capacity;
+            this.ratePerSecond = ratePerSecond;
+            this.dailyLimit = dailyLimit;
+            this.matcher = matcher;
+        }
+
+        static Policy of(String path) {
+            for (Policy policy : values()) {
+                if (policy.matcher.test(path)) {
+                    return policy;
+                }
+            }
+            return null;
+        }
+    }
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
+            throws Exception {
+        Policy policy = Policy.of(request.getRequestURI());
+        if (policy == null) {
+            return true;
+        }
+
+        String identity = identity(request);
+        RateLimitService.Decision decision = rateLimitService.tryAcquire(
+                "tb:" + policy.name + ":" + identity, policy.capacity, policy.ratePerSecond);
+        if (!decision.allowed()) {
+            writeTooManyRequests(response, "请求过于频繁，请稍后再试", decision.retryAfterMillis());
+            return false;
+        }
+
+        if (policy.dailyLimit > 0
+                && !rateLimitService.consumeDaily(
+                        "quota:" + policy.name + ":" + identity + ":" + LocalDate.now(), policy.dailyLimit)) {
+            writeTooManyRequests(response, "今日额度已用完，请明天再试", -1);
+            return false;
+        }
+        return true;
+    }
+
+    private String identity(HttpServletRequest request) {
+        Long userId = (Long) request.getAttribute("userId");
+        return userId != null ? "u" + userId : "ip" + clientIp(request);
+    }
+
+    /** 上了 Nginx 之后 remoteAddr 是代理地址，优先取 X-Forwarded-For 的第一段。 */
+    private String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+
+    private void writeTooManyRequests(HttpServletResponse response, String message, long retryAfterMillis)
+            throws IOException {
+        response.setStatus(429);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        if (retryAfterMillis > 0) {
+            response.setHeader("Retry-After", String.valueOf(Math.max(1, retryAfterMillis / 1000)));
+        }
+        response.getWriter().write(objectMapper.writeValueAsString(Result.error(429, message)));
+    }
+}

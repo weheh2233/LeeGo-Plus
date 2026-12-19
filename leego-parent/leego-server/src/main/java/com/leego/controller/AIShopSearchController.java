@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -202,6 +203,10 @@ public class AIShopSearchController {
                     emitter.complete();
                     log.info("商品分析 SSE 完成: userId={}, productId={}, ligouValue={}",
                             userId, request.getProductId(), result.getLigouValue());
+                } catch (ResponseStatusException error) {
+                    // 配额、限流等业务状态要原样告诉前端，不能统一包成 500
+                    sendAnalysisError(emitter, error.getStatusCode().value(),
+                            error.getReason() == null ? "请求失败" : error.getReason());
                 } catch (Exception error) {
                     if (clientClosed.get() || isClientDisconnected(error)) {
                         clientClosed.set(true);
