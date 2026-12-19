@@ -53,16 +53,22 @@ public class OpenAiCompatibleChatConfig {
     @Value("${leego.ai.analysis.completions-path:/v1/chat/completions}")
     private String analysisCompletionsPath;
 
+    @Value("${leego.ai.home-chat.max-tokens:800}")
+    private int homeChatMaxTokens;
+
+    @Value("${leego.ai.analysis.max-tokens:2000}")
+    private int analysisMaxTokens;
+
     @Bean("homeChatModel")
     public ChatModel homeChatModel(ObservationRegistry observationRegistry, RestClient.Builder restClientBuilder) {
         return createChatModel(homeChatBaseUrl, homeChatApiKey, homeChatModelName, homeChatCompletionsPath,
-                0.7, observationRegistry, restClientBuilder);
+                0.7, homeChatMaxTokens, observationRegistry, restClientBuilder);
     }
 
     @Bean("analysisChatModel")
     public ChatModel analysisChatModel(ObservationRegistry observationRegistry, RestClient.Builder restClientBuilder) {
         return createChatModel(analysisBaseUrl, analysisApiKey, analysisModelName, analysisCompletionsPath,
-                0.2, observationRegistry, restClientBuilder);
+                0.2, analysisMaxTokens, observationRegistry, restClientBuilder);
     }
 
     @Bean("analysisSessionChatMemory")
@@ -107,6 +113,7 @@ public class OpenAiCompatibleChatConfig {
             String model,
             String completionsPath,
             double temperature,
+            int maxTokens,
             ObservationRegistry observationRegistry,
             RestClient.Builder restClientBuilder
     ) {
@@ -135,6 +142,7 @@ public class OpenAiCompatibleChatConfig {
         OpenAiChatOptions options = OpenAiChatOptions.builder()
                 .model(model)
                 .temperature(temperature)
+                .maxTokens(maxTokens)
                 .build();
 
         return new OpenAiChatModel(
