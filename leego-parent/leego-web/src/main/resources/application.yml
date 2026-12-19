@@ -45,6 +45,9 @@ spring:
   application:
     name: leego
   datasource:
+    hikari:
+      maximum-pool-size: 15
+      connection-timeout: 3000
     url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:${MYSQL_PORT:3308}/leego?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true}
     username: ${SPRING_DATASOURCE_USERNAME:root}
     # 密码不再提供明文兜底：由 application-local.yml（已 gitignore）或环境变量提供。
