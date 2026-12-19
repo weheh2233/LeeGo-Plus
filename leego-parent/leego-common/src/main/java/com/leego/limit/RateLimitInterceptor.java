@@ -2,6 +2,7 @@ package com.leego.limit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leego.result.Result;
+import com.leego.utils.ClientIp;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -83,16 +84,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     private String identity(HttpServletRequest request) {
         Long userId = (Long) request.getAttribute("userId");
-        return userId != null ? "u" + userId : "ip" + clientIp(request);
-    }
-
-    /** 上了 Nginx 之后 remoteAddr 是代理地址，优先取 X-Forwarded-For 的第一段。 */
-    private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return userId != null ? "u" + userId : "ip" + ClientIp.of(request);
     }
 
     private void writeTooManyRequests(HttpServletResponse response, String message, long retryAfterMillis)

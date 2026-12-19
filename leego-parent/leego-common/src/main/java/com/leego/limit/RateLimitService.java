@@ -41,10 +41,27 @@ public class RateLimitService {
 
     /** 当天第一次访问时设置 24 小时过期，返回是否仍在配额内。 */
     public boolean consumeDaily(String key, int limit) {
-        Long used = redis.opsForValue().increment(key);
-        if (used != null && used == 1L) {
-            redis.expire(key, Duration.ofHours(24));
+        return increment(key, Duration.ofHours(24)) <= limit;
+    }
+
+    /** 计数器自增，首次计数时设置 TTL。 */
+    public long increment(String key, Duration ttl) {
+        Long value = redis.opsForValue().increment(key);
+        if (value != null && value == 1L) {
+            redis.expire(key, ttl);
         }
-        return used != null && used <= limit;
+        return value == null ? 0 : value;
+    }
+
+    public void reset(String key) {
+        redis.delete(key);
+    }
+
+    public void lock(String key, Duration ttl) {
+        redis.opsForValue().set(key, "1", ttl);
+    }
+
+    public boolean isLocked(String key) {
+        return Boolean.TRUE.equals(redis.hasKey(key));
     }
 }

@@ -168,7 +168,15 @@ export default function ChatPage() {
       });
 
       if (!response.ok) {
-        throw new Error('请求失败');
+        const errorBody = await response.text().catch(() => '');
+        let message = '请求失败';
+        try {
+          const parsed = JSON.parse(errorBody) as { message?: string };
+          if (parsed?.message) message = parsed.message;
+        } catch {
+          // 非 JSON 错误体，保留默认文案
+        }
+        throw new Error(message);
       }
 
       const reader = response.body?.getReader();
@@ -260,7 +268,7 @@ export default function ChatPage() {
 
     } catch (error) {
       console.error('Chat error:', error);
-      toast.error('发送消息失败，请重试');
+      toast.error(error instanceof Error && error.message ? error.message : '发送消息失败，请重试');
 
       // 移除失败的AI消息
       setConversations(prev => prev.map(conv => {

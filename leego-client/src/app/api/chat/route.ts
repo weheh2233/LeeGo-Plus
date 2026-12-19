@@ -30,7 +30,12 @@ export async function POST(request: NextRequest) {
     });
 
     if (!response.ok) {
-      throw new Error(`Local backend error: ${response.status}`);
+      // 把后端的 429/401 和具体文案原样转给浏览器，别统一吞成 500
+      const errorBody = await response.text().catch(() => '');
+      return new Response(errorBody || JSON.stringify({ code: response.status, message: 'AI 服务暂时不可用' }), {
+        status: response.status,
+        headers: { 'Content-Type': response.headers.get('content-type') || 'application/json' },
+      });
     }
 
     // 获取流式响应

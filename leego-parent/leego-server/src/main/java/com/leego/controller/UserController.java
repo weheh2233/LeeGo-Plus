@@ -7,6 +7,7 @@ import com.leego.dto.ResetPasswordDTO;
 import com.leego.dto.*;
 import com.leego.result.Result;
 import com.leego.service.UserService;
+import com.leego.utils.ClientIp;
 import com.leego.vo.LoginVO;
 import com.leego.vo.RefreshTokenVO;
 import com.leego.vo.UserInfoVO;
@@ -27,8 +28,8 @@ public class UserController {
      * 用户登录
      */
     @PostMapping("/login")
-    public Result<LoginVO> login( @RequestBody UserLoginDTO loginDTO) {
-        LoginVO vo = userService.login(loginDTO);
+    public Result<LoginVO> login(@RequestBody UserLoginDTO loginDTO, HttpServletRequest request) {
+        LoginVO vo = userService.login(loginDTO, ClientIp.of(request));
         return Result.success("登录成功", vo);
     }
     

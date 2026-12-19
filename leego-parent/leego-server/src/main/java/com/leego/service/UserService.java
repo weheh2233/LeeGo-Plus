@@ -14,7 +14,7 @@ import com.leego.vo.UserInfoVO;
 
 public interface UserService {
     
-    LoginVO login(UserLoginDTO loginDTO);
+    LoginVO login(UserLoginDTO loginDTO, String clientIp);
     
     void sendSms(SendSmsDTO sendSmsDTO);
 

@@ -11,6 +11,7 @@ import com.leego.dto.UpdateUserDTO;
 import com.leego.dto.UserLoginDTO;
 import com.leego.entity.User;
 import com.leego.exception.BusinessException;
+import com.leego.limit.RateLimitService;
 import com.leego.mapper.UserMapper;
 import com.leego.properties.JwtProperties;
 import com.leego.service.UserService;
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.DigestUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -38,12 +40,15 @@ public class UserServiceImpl implements UserService {
     private final UserMapper userMapper;
     private final JwtProperties jwtProperties;
     private final SmsCodeUtil smsCodeUtil;
+    private final RateLimitService rateLimitService;
 
     private static final String ACCOUNT_PASSWORD_ERROR = "账号或密码错误";
     private static final String SMS_CODE_ERROR = "验证码错误";
     private static final String TOKEN_INVALID_ERROR = "Token无效或已过期";
     private static final String PASSWORD_NOT_MATCH = "两次输入的密码不一致";
     private static final String OLD_PASSWORD_ERROR = "旧密码错误";
+    private static final int LOGIN_MAX_FAILURES = 5;
+    private static final Duration LOGIN_LOCK_TTL = Duration.ofMinutes(10);
     private static final String EMAIL_ALREADY_BOUND = "该邮箱已被其他用户绑定";
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
@@ -53,13 +58,13 @@ public class UserServiceImpl implements UserService {
      * 登录
      */
     @Override
-    public LoginVO login(UserLoginDTO loginDTO) {
+    public LoginVO login(UserLoginDTO loginDTO, String clientIp) {
         if (loginDTO.getLoginType() == null) {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }
         
         if (loginDTO.getLoginType() == 1) {
-            return loginByPassword(loginDTO);
+            return loginByPassword(loginDTO, clientIp);
         } else if (loginDTO.getLoginType() == 2) {
             return loginBySmsCode(loginDTO);
         } else {
@@ -69,15 +74,21 @@ public class UserServiceImpl implements UserService {
     /**
      * 登录-密码
      */
-    private LoginVO loginByPassword(UserLoginDTO loginDTO) {
+    private LoginVO loginByPassword(UserLoginDTO loginDTO, String clientIp) {
         if (loginDTO.getPassword() == null || loginDTO.getPassword().isEmpty()) {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }
         
+        String failKey = "login:fail:" + loginDTO.getAccount() + ":" + clientIp;
+        String lockKey = "login:lock:" + loginDTO.getAccount() + ":" + clientIp;
+        if (rateLimitService.isLocked(lockKey)) {
+            throw new BusinessException(400, "登录失败次数过多，请10分钟后再试");
+        }
+
         User user = findUserByAccount(loginDTO.getAccount());
         
         if (user == null) {
-            throw new BusinessException(400, ACCOUNT_PASSWORD_ERROR);
+            throw loginFailure(failKey, lockKey);
         }
         
         if (user.getStatus() == 0) {
@@ -86,10 +97,22 @@ public class UserServiceImpl implements UserService {
         
         String encryptedPassword = encryptPassword(loginDTO.getPassword());
         if (!encryptedPassword.equals(user.getPasswordHash())) {
-            throw new BusinessException(400, ACCOUNT_PASSWORD_ERROR);
+            throw loginFailure(failKey, lockKey);
         }
         
+        rateLimitService.reset(failKey);
         return generateLoginVO(user);
+    }
+
+    /** 累计失败次数；达到上限时锁定并清空计数，否则返回常规的账号密码错误。 */
+    private BusinessException loginFailure(String failKey, String lockKey) {
+        long failures = rateLimitService.increment(failKey, LOGIN_LOCK_TTL);
+        if (failures >= LOGIN_MAX_FAILURES) {
+            rateLimitService.lock(lockKey, LOGIN_LOCK_TTL);
+            rateLimitService.reset(failKey);
+            return new BusinessException(400, "登录失败次数过多，请10分钟后再试");
+        }
+        return new BusinessException(400, ACCOUNT_PASSWORD_ERROR);
     }
     /**
      * 登录-短信验证码
