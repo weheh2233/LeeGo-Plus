@@ -228,6 +228,10 @@ function SearchPageContent() {
     return () => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+        // 请求被取消后要允许同一个 key 重跑一次：
+        // React StrictMode 会「挂载 → 卸载 → 再挂载」，否则第二次挂载会被直接跳过
+        loadedKeyRef.current = "";
       }
     };
   }, [authLoading, performSearch, keyword, budgetParam, queryIdParam, userKey, restoreSearchCache, syncQueryIdToUrl]);
