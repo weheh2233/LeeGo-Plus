@@ -1,0 +1,31 @@
+{"qid":"q001","query":"豆叔 荷兰红帆 咖啡豆","budget":null,"type":"exact","source":"template","split":"dev"}
+{"qid":"q002","query":"麦斯威尔 三合一 速溶咖啡","budget":null,"type":"exact","source":"template","split":"dev"}
+{"qid":"q003","query":"金士顿 骇客 DDR4 3200 内存","budget":null,"type":"exact","source":"template","split":"dev"}
+{"qid":"q004","query":"佳能 6D Mark II 单反","budget":null,"type":"exact","source":"template","split":"dev"}
+{"qid":"q005","query":"九阳 电磁炉 C21-SX22","budget":null,"type":"exact","source":"template","split":"dev"}
+{"qid":"q006","query":"OATLY 咖啡大师 燕麦奶","budget":null,"type":"exact","source":"template","split":"test"}
+{"qid":"q007","query":"咖啡豆","budget":null,"type":"category","source":"template","split":"dev"}
+{"qid":"q008","query":"笔记本电脑","budget":null,"type":"category","source":"template","split":"dev"}
+{"qid":"q009","query":"智能音箱","budget":null,"type":"category","source":"template","split":"dev"}
+{"qid":"q010","query":"破壁机","budget":null,"type":"category","source":"template","split":"dev"}
+{"qid":"q011","query":"润唇膏","budget":null,"type":"category","source":"template","split":"test"}
+{"qid":"q012","query":"连衣裙","budget":null,"type":"category","source":"template","split":"test"}
+{"qid":"q013","query":"降噪蓝牙耳机 500以内","budget":500,"type":"attribute","source":"template","split":"dev"}
+{"qid":"q014","query":"游戏笔记本 16G内存 8000以内","budget":8000,"type":"attribute","source":"template","split":"dev"}
+{"qid":"q015","query":"中老年高钙驼奶粉","budget":null,"type":"attribute","source":"template","split":"dev"}
+{"qid":"q016","query":"大码女装 连衣裙","budget":null,"type":"attribute","source":"template","split":"test"}
+{"qid":"q017","query":"防晒霜 敏感肌 60ml","budget":null,"type":"attribute","source":"template","split":"test"}
+{"qid":"q018","query":"送女友的生日礼物","budget":300,"type":"need","source":"template","split":"dev"}
+{"qid":"q019","query":"办公室久坐 电脑椅","budget":1000,"type":"need","source":"template","split":"dev"}
+{"qid":"q020","query":"宿舍用的被子 单人","budget":200,"type":"need","source":"template","split":"dev"}
+{"qid":"q021","query":"学生党平价护肤","budget":100,"type":"need","source":"template","split":"test"}
+{"qid":"q022","query":"给爸妈买保健品","budget":null,"type":"need","source":"template","split":"test"}
+{"qid":"q023","query":"苹果手机","budget":null,"type":"synonym","source":"template","split":"dev"}
+{"qid":"q024","query":"跑步鞋","budget":null,"type":"synonym","source":"template","split":"dev"}
+{"qid":"q025","query":"降噪耳机","budget":null,"type":"synonym","source":"template","split":"dev"}
+{"qid":"q026","query":"咖啡粉","budget":null,"type":"synonym","source":"template","split":"dev"}
+{"qid":"q027","query":"书","budget":null,"type":"edge","source":"template","split":"dev"}
+{"qid":"q028","query":"螺狮粉","budget":null,"type":"edge","source":"template","split":"dev"}
+{"qid":"q029","query":"华为荣耀10 手机壳","budget":null,"type":"edge","source":"template","split":"test"}
+{"qid":"q030","query":"静电容键盘 机械轴","budget":null,"type":"edge","source":"template","split":"test"}
+{"qid":"q031","query":"汽车轮胎 米其林","budget":2000,"type":"no_result","source":"template","split":"test"}

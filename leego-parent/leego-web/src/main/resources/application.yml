@@ -124,6 +124,23 @@ leego:
       lock-key: leego:rag:index-sync:lock
       pending-key: leego:rag:index-sync:pending
     vector-threshold: ${LEGO_VECTOR_THRESHOLD:0.68}
+    rerank:
+      # cross-encoder 重排；默认关闭，验证后再开启。
+      enabled: ${LEGO_RAG_RERANK_ENABLED:false}
+      model: ${LEGO_RAG_RERANK_MODEL:gte-rerank-v2}
+      # 进入 rerank 的业务重排窗口。
+      window: ${LEGO_RAG_RERANK_WINDOW:30}
+      top-n: ${LEGO_RAG_RERANK_TOP_N:30}
+      # rerank 分在融合排序中的权重；1 表示完全采用 rerank 顺序。
+      weight: ${LEGO_RAG_RERANK_WEIGHT:0.3}
+      # 仅对词法没有命中的查询 rerank，保护 category/exact 查询。
+      only-without-lexical-match: ${LEGO_RAG_RERANK_ONLY_WITHOUT_LEXICAL:true}
+      # 低于该分数的候选视为不相关；>0 时兼作无结果门槛。
+      min-score: ${LEGO_RAG_RERANK_MIN_SCORE:0.0}
+      # 词法命中不足时的排序加分；0 表示关闭。
+      lexical-match-boost: ${LEGO_RAG_LEXICAL_MATCH_BOOST:10}
+      # 无词法命中时，候选相对最高 RRF 分数的最低保留比例。
+      no-lexical-relative-threshold: ${LEGO_RAG_NO_LEXICAL_THRESHOLD:0.90}
     retrieval:
       # hybrid=关键词+向量；keyword=仅关键词；vector=仅向量。仅用于消融实验。
       mode: ${LEGO_RAG_RETRIEVAL_MODE:hybrid}

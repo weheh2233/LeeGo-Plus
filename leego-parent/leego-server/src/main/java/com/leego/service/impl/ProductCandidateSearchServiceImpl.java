@@ -4,6 +4,7 @@ import cn.hutool.crypto.SecureUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leego.entity.PlatformPrice;
 import com.leego.entity.Product;
+import com.leego.index.ProductRerankService;
 import com.leego.mapper.PlatformPriceMapper;
 import com.leego.mapper.ProductMapper;
 import com.leego.records.CandidateCacheItem;
@@ -82,6 +83,28 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
     @Value("${leego.rag.rerank.no-lexical-relative-threshold:0.90}")
     private double noLexicalRelativeThreshold;
 
+    /** 词法命中候选不足时的排序加分；避免为凑数把强替代品全部过滤掉。 */
+    @Value("${leego.rag.rerank.lexical-match-boost:10}")
+    private double lexicalMatchBoost;
+
+    /** 是否对业务重排后的窗口调用 cross-encoder rerank。 */
+    @Value("${leego.rag.rerank.enabled:false}")
+    private boolean rerankEnabled;
+
+    /** 进入 rerank 的候选窗口大小；窗口外候选保留原顺序垫底。 */
+    @Value("${leego.rag.rerank.window:30}")
+    private int rerankWindow;
+
+    /** rerank 分在融合排序中的权重；1 表示完全采用 rerank 顺序。 */
+    @Value("${leego.rag.rerank.weight:0.3}")
+    private double rerankWeight;
+
+    /** 仅对词法没有命中的查询 rerank，保护 category/exact 查询的原排序。 */
+    @Value("${leego.rag.rerank.only-without-lexical-match:true}")
+    private boolean rerankOnlyWithoutLexicalMatch;
+
+    private ProductRerankService productRerankService;
+
     /**
      * 采用 topK 召回后交给 RRF 和业务重排处理。
      * 向量召回必须设置最低相似度，避免“篮球鞋”召回到保健品这类完全无关商品。
@@ -134,6 +157,11 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
             ObjectMapper objectMapper
     ) {
         this(productMapper, platformPriceMapper, vectorStore, redisTemplate, objectMapper, null);
+    }
+
+    @Autowired(required = false)
+    public void setProductRerankService(ProductRerankService productRerankService) {
+        this.productRerankService = productRerankService;
     }
 
     @Override
@@ -196,9 +224,94 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
         // 业务重排会读取商品事实和最低价，但不会修改商品搜索次数。
         List<RankedProduct> rankedProducts = businessRerank(
                 fusedCandidates, normalizedQuery, budget, minimum);
+        rankedProducts = applyProductRerank(normalizedQuery, rankedProducts);
         return rankedProducts.stream()
                 .map(RankedProduct::getProductId)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 对业务重排后的头部窗口做 cross-encoder 重排。
+     *
+     * <p>rerank 失败时保留原排序；模型可用但所有候选低于 minScore 时返回空列表，
+     * 让“库内没有相关商品”的查询不再强行返回 20 条。</p>
+     */
+    private List<RankedProduct> applyProductRerank(
+            String normalizedQuery,
+            List<RankedProduct> rankedProducts
+    ) {
+        if (!rerankEnabled || productRerankService == null || rankedProducts.size() <= 1) {
+            return rankedProducts;
+        }
+        int window = Math.min(Math.max(1, rerankWindow), rankedProducts.size());
+        List<RankedProduct> head = rankedProducts.subList(0, window);
+        List<Long> headIds = head.stream().map(RankedProduct::getProductId).toList();
+
+        Map<Long, Product> productsById = productMapper.selectBatchIds(headIds).stream()
+                .collect(Collectors.toMap(Product::getId, product -> product));
+        List<Product> orderedProducts = headIds.stream()
+                .map(productsById::get)
+                .filter(Objects::nonNull)
+                .toList();
+        if (orderedProducts.isEmpty()) {
+            return rankedProducts;
+        }
+        if (rerankOnlyWithoutLexicalMatch
+                && orderedProducts.stream().anyMatch(
+                        product -> matchesQuery(product, normalizedQuery))) {
+            return rankedProducts;
+        }
+
+        Optional<List<ProductRerankService.RerankHit>> reranked = productRerankService.rerank(
+                normalizedQuery, orderedProducts);
+        if (reranked.isEmpty()) {
+            return rankedProducts;
+        }
+        List<ProductRerankService.RerankHit> hits = reranked.get();
+        if (hits.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, Double> rerankScoreById = hits.stream()
+                .collect(Collectors.toMap(
+                        ProductRerankService.RerankHit::productId,
+                        ProductRerankService.RerankHit::score,
+                        (left, right) -> left));
+        double minBusiness = head.stream()
+                .mapToDouble(RankedProduct::getRankScore).min().orElse(0);
+        double maxBusiness = head.stream()
+                .mapToDouble(RankedProduct::getRankScore).max().orElse(0);
+        double minRerank = hits.stream().mapToDouble(ProductRerankService.RerankHit::score)
+                .min().orElse(0);
+        double maxRerank = hits.stream().mapToDouble(ProductRerankService.RerankHit::score)
+                .max().orElse(0);
+        double weight = Math.max(0, Math.min(1, rerankWeight));
+
+        Map<Long, Double> blendedScore = new HashMap<>();
+        for (RankedProduct ranked : head) {
+            double business = normalize(ranked.getRankScore(), minBusiness, maxBusiness);
+            double rerank = normalize(
+                    rerankScoreById.getOrDefault(ranked.getProductId(), minRerank),
+                    minRerank, maxRerank);
+            blendedScore.put(ranked.getProductId(),
+                    (1 - weight) * business + weight * rerank);
+        }
+
+        List<RankedProduct> sortedHead = new ArrayList<>(head);
+        sortedHead.sort(Comparator
+                .comparingDouble((RankedProduct ranked) ->
+                        blendedScore.get(ranked.getProductId()))
+                .reversed()
+                .thenComparingLong(RankedProduct::getProductId));
+
+        List<RankedProduct> result = new ArrayList<>(rankedProducts.size());
+        result.addAll(sortedHead);
+        result.addAll(rankedProducts.subList(window, rankedProducts.size()));
+        return result;
+    }
+
+    private double normalize(double value, double min, double max) {
+        return max > min ? (value - min) / (max - min) : 0.5;
     }
 
     private List<ScoredProduct> esRecall(String normalizedQuery, String traceId) {
@@ -419,11 +532,15 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
             if (filtered.size() < Math.min(minimumCandidates, candidates.size())) {
                 filtered = candidates.stream().limit(minimumCandidates).collect(Collectors.toList());
             }
-        } else {
-            // 明确商品词已经有词法命中时，过滤掉泛相似商品，避免类别串召回。
+        } else if (lexicalMatchIds.size() >= minimumCandidates) {
+            // 词法命中足够多时，过滤掉泛相似商品，避免类别串召回。
             filtered = candidates.stream()
                     .filter(candidate -> lexicalMatchIds.contains(candidate.getProductId()))
                     .collect(Collectors.toList());
+        } else {
+            // 词法命中太少说明查询表达和商品命名不连续；硬过滤会丢掉大量强替代品，
+            // 因此保留完整候选，用排序加分把精确命中留在前面。
+            filtered = candidates;
         }
 
         Map<Long, Double> lowestPrices = new HashMap<>();
@@ -449,17 +566,19 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
             double relevance = calculateRelevanceScore(candidate);
             double completeness = calculateDataCompletenessScore(product);
             double popularity = calculatePopularityScore(product, maxSearchCount);
+            double lexicalBonus = lexicalMatchIds.contains(product.getId()) ? lexicalMatchBoost : 0;
             double rankScore;
             if (budget != null && budget > 0) {
                 // 有预算时：相关性保证准确，为主要业务排序因素。
                 // 相关性 85% + 预算适配 5% + 信息完整度 5% + 搜索热度 2%。
                 rankScore = 0.85 * relevance
                         + 0.05 * calculateBudgetFitScore(product, budget, lowestPrices)
-                        + 0.05 * completeness + 0.02 * popularity;
+                        + 0.05 * completeness + 0.02 * popularity + lexicalBonus;
             } else {
                 // 没有预算时：相关性仍然是第一因素，完整度和热度只做轻量排序。
                 // 相关性 93% + 信息完整度 5% + 搜索热度 2%。
-                rankScore = 0.93 * relevance + 0.05 * completeness + 0.02 * popularity;
+                rankScore = 0.93 * relevance + 0.05 * completeness + 0.02 * popularity
+                        + lexicalBonus;
             }
             ranked.add(RankedProduct.builder()
                     .productId(product.getId())

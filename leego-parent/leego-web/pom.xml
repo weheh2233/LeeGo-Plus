@@ -12,6 +12,11 @@
 
     <artifactId>leego-web</artifactId>
 
+    <properties>
+        <!-- 默认排除需要真实 MySQL/Redis/ES 的 RAG 评测；运行时用 -Dtest.excluded.groups= 覆盖。 -->
+        <test.excluded.groups>eval</test.excluded.groups>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.leego</groupId>
@@ -39,6 +44,13 @@
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedGroups>${test.excluded.groups}</excludedGroups>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
