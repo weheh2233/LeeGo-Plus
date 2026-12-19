@@ -5,15 +5,18 @@ import com.leego.utils.JwtUtil;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+import java.util.Set;
+
 @Component
-@Slf4j
 public class JwtTokenInterceptor implements HandlerInterceptor {
+
+    /** 允许匿名、但带了 token 仍要识别用户的路径。 */
+    private static final Set<String> OPTIONAL_AUTH_PATHS = Set.of("/api/v1/product/search");
 
     @Autowired
     private JwtProperties jwtProperties;
@@ -30,14 +33,15 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
         }
 
         try {
-            log.info("jwt校验:{}", token);
             Claims claims = JwtUtil.parseJWT(jwtProperties.getSecretKey(), token);
-            Long userId = Long.valueOf(claims.get("userId").toString());
-            log.info("当前用户id:{}", userId);
-            request.setAttribute("userId", userId);
+            request.setAttribute("userId", Long.valueOf(claims.get("userId").toString()));
             request.setAttribute("username", claims.get("username"));
             return true;
         } catch (Exception ex) {
+            // 游客搜索放行，但上面已经尝试解析 token，登录用户仍然能拿到 userId
+            if (OPTIONAL_AUTH_PATHS.contains(request.getRequestURI())) {
+                return true;
+            }
             response.setStatus(401);
             return false;
         }
