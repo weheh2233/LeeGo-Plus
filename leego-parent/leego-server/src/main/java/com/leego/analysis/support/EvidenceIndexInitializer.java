@@ -41,6 +41,9 @@ public class EvidenceIndexInitializer {
 
     static final int MAX_CHARS_PER_CHUNK = 520;
 
+    /** DashScope embedding 单次最多 25 条，和商品索引一样按 10 条分批。 */
+    private static final int EMBEDDING_BATCH_SIZE = 10;
+
     private static final String CORPUS_FINGERPRINT_KEY = "leego:analysis:evidence-corpus";
     private static final String SPLITTER_VERSION = "law-article-v1";
     private static final Pattern ARTICLE_START =
@@ -74,7 +77,11 @@ public class EvidenceIndexInitializer {
                 log.info("证据语料未变化，跳过重建，文档片段数={}", corpus.documents().size());
                 return;
             }
-            evidenceVectorStore.add(corpus.documents());
+            List<Document> documents = corpus.documents();
+            for (int start = 0; start < documents.size(); start += EMBEDDING_BATCH_SIZE) {
+                int end = Math.min(start + EMBEDDING_BATCH_SIZE, documents.size());
+                evidenceVectorStore.add(documents.subList(start, end));
+            }
             int pruned = pruneStaleDocuments(corpus.ids());
             jedisPooled.set(CORPUS_FINGERPRINT_KEY, corpus.fingerprint());
             log.info("商品分析证据索引重建完成，文档片段数={}，清理旧片段={}", corpus.documents().size(), pruned);
