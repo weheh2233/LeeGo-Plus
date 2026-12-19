@@ -1,7 +1,8 @@
 // ============================================
 // API 配置
 // ============================================
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+// 默认相对路径，浏览器与 Next/Nginx 同源转发，避免 CORS 和 localhost 直连
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '/api/v1';
 // 与后端 com.leego.constant.ResultCode 保持一致。
 export const RESULT_CODE = {
   SUCCESS: 200,

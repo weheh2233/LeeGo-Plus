@@ -4,18 +4,24 @@ import { NextRequest } from 'next/server';
 const BACKEND_API_BASE_URL = process.env.INTERNAL_API_BASE_URL || 'http://localhost:8080';
 const API_PREFIX = '/api/v1';
 
+/**
+ * 只允许 /api/v1 下的普通路径。path 来自查询串，
+ * 不拦住 "../" 就能拼出 /api/v1/../chat 这种跨前缀访问。
+ */
+function resolveBackendUrl(request: NextRequest): string | null {
+  const apiPath = new URL(request.url).searchParams.get('path');
+  if (!apiPath || !/^[A-Za-z0-9\-_/]+$/.test(apiPath) || apiPath.includes('//')) {
+    return null;
+  }
+  return `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
+}
+
 export async function GET(request: NextRequest) {
   try {
-    // 从请求URL中提取API路径
-    const { searchParams } = new URL(request.url);
-    const apiPath = searchParams.get('path');
-    
-    if (!apiPath) {
+    const backendUrl = resolveBackendUrl(request);
+    if (!backendUrl) {
       return Response.json({ error: 'API path is required' }, { status: 400 });
     }
-    
-    // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');
@@ -59,20 +65,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    // 从请求URL中提取API路径
-    const { searchParams } = new URL(request.url);
-    const apiPath = searchParams.get('path');
-    
-    if (!apiPath) {
+    const backendUrl = resolveBackendUrl(request);
+    if (!backendUrl) {
       return Response.json({ error: 'API path is required' }, { status: 400 });
     }
     
     // 会话创建接口允许空请求体，不能强制调用 request.json()
     const rawBody = await request.text();
     const body = rawBody.trim() ? JSON.parse(rawBody) : undefined;
-    
-    // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');
@@ -117,19 +117,13 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    // 从请求URL中提取API路径
-    const { searchParams } = new URL(request.url);
-    const apiPath = searchParams.get('path');
-    
-    if (!apiPath) {
+    const backendUrl = resolveBackendUrl(request);
+    if (!backendUrl) {
       return Response.json({ error: 'API path is required' }, { status: 400 });
     }
-    
+
     // 从请求体中获取数据
     const body = await request.json();
-    
-    // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');
@@ -163,16 +157,10 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    // 从请求URL中提取API路径
-    const { searchParams } = new URL(request.url);
-    const apiPath = searchParams.get('path');
-    
-    if (!apiPath) {
+    const backendUrl = resolveBackendUrl(request);
+    if (!backendUrl) {
       return Response.json({ error: 'API path is required' }, { status: 400 });
     }
-    
-    // 构建后端API URL
-    const backendUrl = `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
     
     // 提取认证token
     const authHeader = request.headers.get('authorization');

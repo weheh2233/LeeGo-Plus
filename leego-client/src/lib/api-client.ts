@@ -13,7 +13,7 @@ class ApiClient {
   constructor(baseURL: string, timeout: number = DEFAULT_TIMEOUT) {
     this.baseURL = baseURL;
     this.timeout = timeout;
-    // 开发环境统一经过 Next.js 代理，生产环境直连配置的后端地址。
+    // 开发环境走 Next 代理避免 CORS；生产用相对路径 /api/v1，由 Nginx 同源转发。
     this.useProxy = process.env.NODE_ENV === 'development';
   }
 
