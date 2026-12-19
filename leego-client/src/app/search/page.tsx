@@ -223,17 +223,8 @@ function SearchPageContent() {
     // 关键词或预算变化视为新搜索：丢弃旧会话，从第一页重新开始。
     queryIdRef.current = effectiveQueryIdParam;
     void performSearch(1);
-
-    // 清理函数，在组件卸载或依赖项变化时取消任何待处理的请求
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-        abortControllerRef.current = null;
-        // 请求被取消后要允许同一个 key 重跑一次：
-        // React StrictMode 会「挂载 → 卸载 → 再挂载」，否则第二次挂载会被直接跳过
-        loadedKeyRef.current = "";
-      }
-    };
+    // 不在清理函数里 abort：StrictMode 的模拟卸载会把正常请求误杀。
+    // 真正的取消由 performSearch 内部负责——它开始新请求时会 abort 上一个。
   }, [authLoading, performSearch, keyword, budgetParam, queryIdParam, userKey, restoreSearchCache, syncQueryIdToUrl]);
 
   // 游客点分析 → 登录 → 回到这里重放搜索；命中商品后直接进入分析页
