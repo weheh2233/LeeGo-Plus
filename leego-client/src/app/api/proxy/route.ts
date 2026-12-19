@@ -10,10 +10,17 @@ const API_PREFIX = '/api/v1';
  */
 function resolveBackendUrl(request: NextRequest): string | null {
   const apiPath = new URL(request.url).searchParams.get('path');
-  if (!apiPath || !/^[A-Za-z0-9\-_/]+$/.test(apiPath) || apiPath.includes('//')) {
+  if (!apiPath) {
     return null;
   }
-  return `${BACKEND_API_BASE_URL}${API_PREFIX}/${apiPath}`;
+  // 路径部分只允许普通字符，查询串原样保留（收藏、历史这类列表接口都带分页参数）
+  const queryIndex = apiPath.indexOf('?');
+  const pathname = queryIndex >= 0 ? apiPath.slice(0, queryIndex) : apiPath;
+  const query = queryIndex >= 0 ? apiPath.slice(queryIndex + 1) : '';
+  if (!/^[A-Za-z0-9\-_/]+$/.test(pathname) || pathname.includes('//')) {
+    return null;
+  }
+  return `${BACKEND_API_BASE_URL}${API_PREFIX}/${pathname}${query ? `?${query}` : ''}`;
 }
 
 export async function GET(request: NextRequest) {
