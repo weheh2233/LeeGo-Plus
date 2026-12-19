@@ -3,6 +3,7 @@ package com.leego.limit;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leego.result.Result;
 import com.leego.utils.ClientIp;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -60,6 +61,12 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws Exception {
+        // SSE 结束时容器会再派发一次 ASYNC；重复限流会多扣一个令牌，
+        // 而且此时流已经开始写，再写 429 会抛 getOutputStream() already called
+        if (request.getDispatcherType() != DispatcherType.REQUEST) {
+            return true;
+        }
+
         Policy policy = Policy.of(request.getRequestURI());
         if (policy == null) {
             return true;
@@ -89,6 +96,9 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     private void writeTooManyRequests(HttpServletResponse response, String message, long retryAfterMillis)
             throws IOException {
+        if (response.isCommitted()) {
+            return;
+        }
         response.setStatus(429);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
