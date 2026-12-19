@@ -17,7 +17,11 @@ public class WebConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(jwtTokenInterceptor)
                 .addPathPatterns("/api/v1/**")
-                .excludePathPatterns("/api/v1/user/login", "/api/v1/user/sms/send");
+                .excludePathPatterns(
+                        "/api/v1/user/login",
+                        "/api/v1/user/sms/send",
+                        "/api/v1/user/password/reset",
+                        "/api/v1/product/search");
     }
     
     @Override

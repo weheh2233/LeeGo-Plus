@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 // 后端API地址 - 容器内使用服务名，本地开发使用 localhost
 const BACKEND_API_BASE_URL = process.env.INTERNAL_API_BASE_URL || 'http://localhost:8080';
-const CHAT_ENDPOINT = `${BACKEND_API_BASE_URL}/api/coze/chat`;
+const CHAT_ENDPOINT = `${BACKEND_API_BASE_URL}/api/v1/chat`;
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,6 +19,9 @@ export async function POST(request: NextRequest) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(request.headers.get('authorization')
+          ? { Authorization: request.headers.get('authorization') as string }
+          : {}),
       },
       body: JSON.stringify({
         messages: chatMessages,

@@ -9,15 +9,13 @@ import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
 
-import java.util.Map;
-
 /**
  * AI智能对话控制器
  * 提供通用的AI聊天功能，支持流式输出
  */
 @Slf4j
 @RestController
-@RequestMapping("/api/coze")
+@RequestMapping("/api/v1/chat")
 public class AIChatController {
 
     @Autowired
@@ -30,7 +28,7 @@ public class AIChatController {
      * @param request 聊天请求，包含消息历史、模型和温度参数
      * @return SSE流式响应，实时返回AI生成的内容
      */
-    @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PostMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> chat(@RequestBody AIChatRequest request) {
         log.info("收到AI聊天请求，消息数量: {}", 
             request.getMessages() != null ? request.getMessages().size() : 0);
@@ -42,18 +40,4 @@ public class AIChatController {
                         .build());
     }
 
-    /**
-     * 健康检查接口
-     * 
-     * @return 服务状态信息
-     */
-    @GetMapping("/health")
-    public Map<String, Object> health() {
-        return Map.of(
-            "status", "ok",
-            "service", "AI Chat Service",
-            "model", "qwen-plus",
-            "timestamp", System.currentTimeMillis()
-        );
-    }
 }

@@ -1,10 +1,12 @@
 package com.leego.service.impl;
 
 import com.leego.constant.ResultCode;
+import com.leego.constant.SmsType;
 import com.leego.dto.BindAccountDTO;
 import com.leego.dto.ChangePasswordDTO;
 import com.leego.dto.ResetPasswordDTO;
 import com.leego.dto.SendSmsDTO;
+import com.leego.dto.SetPasswordDTO;
 import com.leego.dto.UpdateUserDTO;
 import com.leego.dto.UserLoginDTO;
 import com.leego.entity.User;
@@ -16,7 +18,6 @@ import com.leego.utils.JwtUtil;
 import com.leego.utils.SmsCodeUtil;
 import com.leego.vo.LoginVO;
 import com.leego.vo.RefreshTokenVO;
-import com.leego.vo.SendSmsVO;
 import com.leego.vo.UserInfoVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,7 +44,6 @@ public class UserServiceImpl implements UserService {
     private static final String TOKEN_INVALID_ERROR = "Token无效或已过期";
     private static final String PASSWORD_NOT_MATCH = "两次输入的密码不一致";
     private static final String OLD_PASSWORD_ERROR = "旧密码错误";
-    private static final String PHONE_ALREADY_BOUND = "该手机号已被其他用户绑定";
     private static final String EMAIL_ALREADY_BOUND = "该邮箱已被其他用户绑定";
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
@@ -102,13 +102,16 @@ public class UserServiceImpl implements UserService {
         if (loginDTO.getSmsCode() == null || loginDTO.getSmsCode().isEmpty()) {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }
-        
-        if (!smsCodeUtil.verifyCode(loginDTO.getAccount(), loginDTO.getSmsCode())) {
+
+        User user = userMapper.selectByPhone(loginDTO.getAccount());
+        if (user != null && hasPassword(user)) {
+            throw new BusinessException(403, "该号码已注册，请用密码登录");
+        }
+
+        if (!smsCodeUtil.verifyCode(loginDTO.getAccount(), SmsType.LOGIN, loginDTO.getSmsCode())) {
             throw new BusinessException(400, SMS_CODE_ERROR);
         }
-        
-        User user = userMapper.selectByPhone(loginDTO.getAccount());
-        
+
         if (user == null) {
             user = autoRegisterByPhone(loginDTO.getAccount());
         }
@@ -127,9 +130,7 @@ public class UserServiceImpl implements UserService {
         User user = new User();
         user.setUsername("用户" + phone);
         user.setPhone(phone);
-        // 设置默认密码为 123456（MD5加密）
-        String defaultPassword = "123456";
-        user.setPasswordHash(encryptPassword(defaultPassword));
+        // 不写密码：短信注册的账号必须先自己设密，才能走密码登录。
         user.setRole(0);
         user.setStatus(1);
         
@@ -140,25 +141,24 @@ public class UserServiceImpl implements UserService {
         return user;
     }
     /**
-     * 发送短信验证码
-     * 
-     * @param sendSmsDTO 发送验证码请求参数（包含手机号）
-     * @return 验证码响应（演示环境返回明文验证码）
+     * 发送短信验证码。验证码只写 Redis 和日志，不返回给前端。
      */
     @Override
-    public SendSmsVO sendSms(SendSmsDTO sendSmsDTO) {
-        // 校验手机号格式
+    public void sendSms(SendSmsDTO sendSmsDTO) {
         if (sendSmsDTO.getPhone() == null || !PHONE_PATTERN.matcher(sendSmsDTO.getPhone()).matches()) {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }
 
-        // 生成并保存验证码
-        String smsCode = smsCodeUtil.generateAndSaveCode(sendSmsDTO.getPhone());
-        
-        SendSmsVO vo = new SendSmsVO();
-        vo.setSmsCode(smsCode);
-        
-        return vo;
+        SmsType type = SmsType.fromCode(sendSmsDTO.getType());
+        User existing = userMapper.selectByPhone(sendSmsDTO.getPhone());
+        if (type == SmsType.LOGIN && existing != null && hasPassword(existing)) {
+            throw new BusinessException(403, "该号码已注册，请用密码登录");
+        }
+        if (type == SmsType.RESET && existing == null) {
+            throw new BusinessException(400, "该号码尚未注册");
+        }
+
+        smsCodeUtil.sendCode(sendSmsDTO.getPhone(), type);
     }
     
 
@@ -177,6 +177,11 @@ public class UserServiceImpl implements UserService {
         }
         return user;
     }
+    /** 空密码表示账号由短信登录创建，但还没有设置过密码。 */
+    private boolean hasPassword(User user) {
+        return user.getPasswordHash() != null && !user.getPasswordHash().isBlank();
+    }
+
     /**
      * 加密密码方法
      */
@@ -224,6 +229,7 @@ public class UserServiceImpl implements UserService {
         loginVO.setAccessToken(accessToken);
         loginVO.setRefreshToken(refreshToken);
         loginVO.setExpiresIn(jwtProperties.getTtl() / 1000);
+        loginVO.setPasswordSet(hasPassword(user));
         loginVO.setUserInfo(userInfoVO);
         
         return loginVO;
@@ -356,17 +362,10 @@ public class UserServiceImpl implements UserService {
             hasUpdate = true;
         }
 
-        // 更新手机号
-        if (updateDTO.getPhone() != null && !updateDTO.getPhone().isEmpty()) {
-            // 检查手机号是否已被其他用户绑定
-            User existUser = userMapper.selectByPhone(updateDTO.getPhone());
-            if (existUser != null && !existUser.getId().equals(userId)) {
-                throw new BusinessException(400, PHONE_ALREADY_BOUND);
-            }
-            
-            log.info("✏️ 更新手机号: {} -> {}", user.getPhone(), updateDTO.getPhone());
-            user.setPhone(updateDTO.getPhone());
-            hasUpdate = true;
+        // 手机号是登录凭证，资料页不允许直接改，否则等于绕过验证码绑定任意号码
+        if (updateDTO.getPhone() != null && !updateDTO.getPhone().isEmpty()
+                && !updateDTO.getPhone().equals(user.getPhone())) {
+            throw new BusinessException(400, "暂不支持修改手机号");
         }
 
         // 更新邮箱
@@ -461,6 +460,36 @@ public class UserServiceImpl implements UserService {
     }
 
     /**
+     * 首次设置密码：短信注册的账号登录后走这里，不校验旧密码。
+     */
+    @Override
+    public void initPassword(Long userId, SetPasswordDTO setPasswordDTO) {
+        if (userId == null) {
+            throw new BusinessException(ResultCode.BAD_REQUEST);
+        }
+        if (setPasswordDTO.getNewPassword() == null || setPasswordDTO.getNewPassword().isBlank()
+                || setPasswordDTO.getConfirmPassword() == null) {
+            throw new BusinessException(ResultCode.BAD_REQUEST);
+        }
+        if (!setPasswordDTO.getNewPassword().equals(setPasswordDTO.getConfirmPassword())) {
+            throw new BusinessException(400, PASSWORD_NOT_MATCH);
+        }
+
+        User user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException(404, "用户不存在");
+        }
+        if (hasPassword(user)) {
+            throw new BusinessException(400, "已设置密码，请使用修改密码");
+        }
+
+        user.setPasswordHash(encryptPassword(setPasswordDTO.getNewPassword()));
+        userMapper.updateById(user);
+
+        log.info("用户首次设置密码: userId={}", userId);
+    }
+
+    /**
      * 重置密码（通过手机号和验证码）
      * 
      * @param resetPasswordDTO 重置密码请求参数（包含手机号、短信验证码、新密码）
@@ -478,7 +507,7 @@ public class UserServiceImpl implements UserService {
         }
 
         // 验证短信验证码
-        if (!smsCodeUtil.verifyCode(resetPasswordDTO.getPhone(), resetPasswordDTO.getSmsCode())) {
+        if (!smsCodeUtil.verifyCode(resetPasswordDTO.getPhone(), SmsType.RESET, resetPasswordDTO.getSmsCode())) {
             throw new BusinessException(400, SMS_CODE_ERROR);
         }
 
@@ -517,40 +546,13 @@ public class UserServiceImpl implements UserService {
 
         // 根据类型绑定手机或邮箱
         if (bindAccountDTO.getType() == 1) {
-            bindPhone(userId, bindAccountDTO.getValue(), user);
+            throw new BusinessException(400, "暂不支持绑定手机号");
         } else if (bindAccountDTO.getType() == 2) {
             bindEmail(userId, bindAccountDTO.getValue(), user);
         } else {
             throw new BusinessException(ResultCode.BAD_REQUEST);
         }
     }
-
-    /**
-     * 绑定手机号
-     * 
-     * @param userId 用户ID
-     * @param phone 手机号
-     * @param user 用户对象
-     */
-    private void bindPhone(Long userId, String phone, User user) {
-        // 校验手机号格式
-        if (!PHONE_PATTERN.matcher(phone).matches()) {
-            throw new BusinessException(ResultCode.BAD_REQUEST);
-        }
-
-        // 检查手机号是否已被其他用户绑定
-        User existUser = userMapper.selectByPhone(phone);
-        if (existUser != null && !existUser.getId().equals(userId)) {
-            throw new BusinessException(400, PHONE_ALREADY_BOUND);
-        }
-
-        // 更新用户手机号
-        user.setPhone(phone);
-        userMapper.updateById(user);
-
-        log.info("用户绑定手机号成功: userId={}, phone={}", userId, phone);
-    }
-    
 
     /**
      * 绑定邮箱

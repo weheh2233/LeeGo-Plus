@@ -9,6 +9,9 @@ import { toast } from 'sonner';
 import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { TOKEN_KEY } from '@/config/api';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface Message {
   id: string;
@@ -34,6 +37,16 @@ export default function ChatPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const router = useRouter();
+  const { user, isLoading: authLoading } = useAuth();
+
+  // 聊天会直接消耗模型额度，未登录不进入页面
+  useEffect(() => {
+    if (!authLoading && !user) {
+      toast.error('请先登录后使用AI助手');
+      router.push('/login?redirect=/chat');
+    }
+  }, [authLoading, user, router]);
 
   // 获取当前会话
   const activeConversation = conversations.find(c => c.id === activeConversationId);
@@ -139,9 +152,13 @@ export default function ChatPage() {
 
     try {
       // 调用后端API获取流式响应
+      const chatToken = typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY);
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(chatToken ? { Authorization: `Bearer ${chatToken}` } : {}),
+        },
         body: JSON.stringify({
           messages: conversations.find(c => c.id === currentConvId)?.messages.concat(userMessage).map(m => ({
             role: m.role,

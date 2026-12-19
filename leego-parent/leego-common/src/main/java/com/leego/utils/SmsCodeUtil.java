@@ -1,108 +1,110 @@
 package com.leego.utils;
 
+import com.leego.constant.SmsType;
 import com.leego.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.Random;
+import java.security.SecureRandom;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 短信验证码工具类
- * 
- * 基于Redis实现验证码的生成、存储、校验和频率限制
+ * 短信验证码：按用途隔离存储，带发送间隔和错误锁定。
+ * 演示环境没有短信通道，验证码只写日志，由运维从容器日志读取。
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class SmsCodeUtil {
-    
+
     private final StringRedisTemplate redisTemplate;
-    
-    /** Redis中验证码的Key前缀 */
-    private static final String SMS_CODE_PREFIX = "sms:code:";
-    /** Redis中发送时间的Key前缀 */
-    private static final String SMS_SEND_TIME_PREFIX = "sms:send_time:";
-    
-    /** 验证码长度（6位数字） */
+
+    private static final String CODE_PREFIX = "sms:code:";
+    private static final String SEND_TIME_PREFIX = "sms:send_time:";
+    private static final String FAIL_PREFIX = "sms:fail:";
+    private static final String LOCK_PREFIX = "sms:lock:";
+
     private static final int CODE_LENGTH = 6;
-    /** 验证码有效期（2分钟） */
     private static final long CODE_EXPIRE_MINUTES = 2;
-    /** 发送间隔时间（60秒） */
     private static final long SEND_INTERVAL_SECONDS = 60;
-    
+    private static final int MAX_FAILURES = 5;
+    private static final long LOCK_MINUTES = 10;
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     /**
-     * 生成并保存验证码
-     * 
-     * @param phone 手机号
-     * @return 生成的验证码
-     * @throws BusinessException 如果发送过于频繁
+     * 生成验证码并写入 Redis。锁定期间直接拒绝，
+     * 否则重新发码就能把错误计数洗掉，锁定等于摆设。
      */
-    public String generateAndSaveCode(String phone) {
-        // 检查发送频率限制
-        String sendTimeKey = SMS_SEND_TIME_PREFIX + phone;
-        
-        Boolean hasKey = redisTemplate.hasKey(sendTimeKey);
-        if (Boolean.TRUE.equals(hasKey)) {
-            Long expireSeconds = redisTemplate.getExpire(sendTimeKey, TimeUnit.SECONDS);
-            if (expireSeconds != null && expireSeconds > 0) {
-                throw new BusinessException(400, "请勿频繁发送验证码，请等待" + expireSeconds + "秒");
-            }
+    public void sendCode(String phone, SmsType type) {
+        String lockKey = lockKey(type, phone);
+        if (Boolean.TRUE.equals(redisTemplate.hasKey(lockKey))) {
+            throw new BusinessException(400, "尝试次数过多，请" + LOCK_MINUTES + "分钟后再试");
         }
-        
-        // 生成随机验证码
+
+        Long waitSeconds = redisTemplate.getExpire(SEND_TIME_PREFIX + phone, TimeUnit.SECONDS);
+        if (waitSeconds != null && waitSeconds > 0) {
+            throw new BusinessException(400, "请勿频繁发送验证码，请等待" + waitSeconds + "秒");
+        }
+
         String code = generateRandomCode();
-        String codeKey = SMS_CODE_PREFIX + phone;
-        
-        // 保存验证码到Redis，设置2分钟过期
-        redisTemplate.opsForValue().set(codeKey, code, CODE_EXPIRE_MINUTES, TimeUnit.MINUTES);
-        // 记录发送时间，设置60秒过期（用于频率限制）
-        redisTemplate.opsForValue().set(sendTimeKey, String.valueOf(System.currentTimeMillis()), 
-            SEND_INTERVAL_SECONDS, TimeUnit.SECONDS);
-        
-        log.info("生成短信验证码: phone={}, code={}", phone, code);
-        
-        return code;
+        redisTemplate.opsForValue().set(codeKey(type, phone), code, CODE_EXPIRE_MINUTES, TimeUnit.MINUTES);
+        redisTemplate.opsForValue().set(SEND_TIME_PREFIX + phone, String.valueOf(System.currentTimeMillis()),
+                SEND_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        log.info("短信验证码已生成: type={}, phone={}, code={}", type, phone, code);
     }
-    
+
     /**
-     * 验证验证码
-     * 
-     * @param phone 手机号
-     * @param inputCode 用户输入的验证码
-     * @return 验证结果（true-成功，false-失败）
+     * 校验验证码。错误累计到上限时作废验证码并锁定，
+     * 锁定通过 BusinessException 直接反馈给用户。
      */
-    public boolean verifyCode(String phone, String inputCode) {
-        String codeKey = SMS_CODE_PREFIX + phone;
+    public boolean verifyCode(String phone, SmsType type, String inputCode) {
+        String lockKey = lockKey(type, phone);
+        if (Boolean.TRUE.equals(redisTemplate.hasKey(lockKey))) {
+            throw new BusinessException(400, "尝试次数过多，请" + LOCK_MINUTES + "分钟后再试");
+        }
+
+        String codeKey = codeKey(type, phone);
+        String failKey = FAIL_PREFIX + type.getCode() + ":" + phone;
         String storedCode = redisTemplate.opsForValue().get(codeKey);
-        
-        // 验证码不存在或已过期
         if (storedCode == null) {
-            log.warn("验证码已过期或不存在: phone={}", phone);
             return false;
         }
-        
-        // 验证成功后删除验证码（一次性使用）
-        boolean isValid = storedCode.equals(inputCode);
-        if (isValid) {
+        if (storedCode.equals(inputCode)) {
             redisTemplate.delete(codeKey);
+            redisTemplate.delete(failKey);
+            return true;
         }
-        
-        return isValid;
+
+        Long failures = redisTemplate.opsForValue().increment(failKey);
+        if (failures != null && failures == 1L) {
+            redisTemplate.expire(failKey, CODE_EXPIRE_MINUTES, TimeUnit.MINUTES);
+        }
+        if (failures != null && failures >= MAX_FAILURES) {
+            redisTemplate.delete(codeKey);
+            redisTemplate.delete(failKey);
+            redisTemplate.opsForValue().set(lockKey, "1", LOCK_MINUTES, TimeUnit.MINUTES);
+            log.warn("验证码连续错误{}次，锁定{}分钟: type={}, phone={}",
+                    MAX_FAILURES, LOCK_MINUTES, type, phone);
+            throw new BusinessException(400, "验证码错误次数过多，请" + LOCK_MINUTES + "分钟后再试");
+        }
+        return false;
     }
-    
-    /**
-     * 生成随机6位数字验证码
-     * 
-     * @return 6位数字字符串
-     */
+
+    private String codeKey(SmsType type, String phone) {
+        return CODE_PREFIX + type.getCode() + ":" + phone;
+    }
+
+    private String lockKey(SmsType type, String phone) {
+        return LOCK_PREFIX + type.getCode() + ":" + phone;
+    }
+
     private String generateRandomCode() {
-        Random random = new Random();
-        StringBuilder code = new StringBuilder();
+        StringBuilder code = new StringBuilder(CODE_LENGTH);
         for (int i = 0; i < CODE_LENGTH; i++) {
-            code.append(random.nextInt(10));
+            code.append(RANDOM.nextInt(10));
         }
         return code.toString();
     }

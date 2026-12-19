@@ -9,7 +9,6 @@ import com.leego.result.Result;
 import com.leego.service.UserService;
 import com.leego.vo.LoginVO;
 import com.leego.vo.RefreshTokenVO;
-import com.leego.vo.SendSmsVO;
 import com.leego.vo.UserInfoVO;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -37,9 +36,9 @@ public class UserController {
      * 发送短信验证码
      */
     @PostMapping("/sms/send")
-    public Result<SendSmsVO> sendSms( @RequestBody SendSmsDTO sendSmsDTO) {
-        SendSmsVO vo = userService.sendSms(sendSmsDTO);
-        return Result.success("验证码已发送", vo);
+    public Result<Void> sendSms(@RequestBody SendSmsDTO sendSmsDTO) {
+        userService.sendSms(sendSmsDTO);
+        return Result.success("验证码已发送", null);
     }
     
     /**
@@ -90,6 +89,16 @@ public class UserController {
         Long userId = (Long) request.getAttribute("userId");
         userService.changePassword(userId, changePasswordDTO);
         return Result.success("密码修改成功", null);
+    }
+
+    /**
+     * 首次设置密码。短信注册的账号拿到 Token 后调用，不校验旧密码。
+     */
+    @PostMapping("/password/init")
+    public Result<Void> initPassword(HttpServletRequest request, @RequestBody SetPasswordDTO setPasswordDTO) {
+        Long userId = (Long) request.getAttribute("userId");
+        userService.initPassword(userId, setPasswordDTO);
+        return Result.success("密码设置成功", null);
     }
     
     /**

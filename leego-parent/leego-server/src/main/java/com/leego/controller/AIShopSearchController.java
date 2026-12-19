@@ -62,6 +62,10 @@ public class AIShopSearchController {
                     && (request.getPageSize() < 1 || request.getPageSize() > 10)) {
                 return Result.error(400, "pageSize 必须在 1 到 10 之间");
             }
+            // 游客没有搜索会话记录，换一批会退化成重复结果
+            if (userId == null && request.getPageNum() != null && request.getPageNum() > 1) {
+                return Result.error(401, "换一批需要先登录");
+            }
             if (request.getPageNum() != null
                     && request.getPageNum() > 1
                     && (request.getQueryId() == null || request.getQueryId().isBlank())) {
