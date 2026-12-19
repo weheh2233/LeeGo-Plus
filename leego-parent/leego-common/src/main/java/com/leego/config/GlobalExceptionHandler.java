@@ -3,9 +3,11 @@ package com.leego.config;
 import com.leego.constant.ResultCode;
 import com.leego.exception.BusinessException;
 import com.leego.result.Result;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -13,6 +15,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public Result<?> handleBusinessException(BusinessException e) {
         return Result.error(e.getCode(), e.getMessage());
+    }
+
+    /**
+     * 保留 ResponseStatusException 的状态码。没有这个处理器时，下面的 Exception 兜底
+     * 会把它变成 HTTP 200 + code 500，前端 SSE 就收不到 403/409，只能一直等。
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Result<?>> handleResponseStatus(ResponseStatusException e) {
+        int status = e.getStatusCode().value();
+        String reason = e.getReason() == null ? "请求失败" : e.getReason();
+        return ResponseEntity.status(status).body(Result.error(status, reason));
     }
 
     /**
