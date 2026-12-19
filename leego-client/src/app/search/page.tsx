@@ -69,6 +69,7 @@ function SearchPageContent() {
   const keyword = searchParams.get("keyword") || "";
   const budgetParam = searchParams.get("budget") || "";
   const queryIdParam = searchParams.get("queryId") || "";
+  const analyzeProductId = searchParams.get("analyze") || "";
   const [products, setProducts] = useState<Product[]>([]);
   const [queryId, setQueryId] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -88,6 +89,8 @@ function SearchPageContent() {
   const loadedKeyRef = useRef<string>("");
   /** 上一次的用户标识，用于换账号时丢弃上一个人的 queryId。 */
   const prevUserKeyRef = useRef<string | null>(null);
+  /** 已经处理过的待分析商品，避免结果刷新时重复跳转。 */
+  const analyzeHandledRef = useRef("");
 
   const restoreSearchCache = useCallback((cached: CachedSearch) => {
     queryIdRef.current = cached.queryId;
@@ -246,14 +249,35 @@ function SearchPageContent() {
     };
   }, [authLoading, performSearch, keyword, budgetParam, queryIdParam, userKey, restoreSearchCache, syncQueryIdToUrl]);
 
+  // 游客点分析 → 登录 → 回到这里重放搜索；命中商品后直接进入分析页
+  useEffect(() => {
+    if (!user || !analyzeProductId || loading || !queryId || products.length === 0) {
+      return;
+    }
+    if (analyzeHandledRef.current === analyzeProductId) {
+      return;
+    }
+    analyzeHandledRef.current = analyzeProductId;
+    const target = products.find((item) => String(item.productId) === analyzeProductId);
+    if (!target || !target.productId) {
+      toast.error("该商品已不在当前结果中，请重新选择");
+      return;
+    }
+    router.push(
+      `/analyze?productId=${target.productId}&queryId=${encodeURIComponent(queryId)}${budgetParam ? `&budget=${encodeURIComponent(budgetParam)}` : ''}`
+    );
+  }, [user, analyzeProductId, loading, queryId, products, budgetParam, router]);
+
   useEffect(() => {
     void loadFavoriteIds();
   }, [loadFavoriteIds]);
 
   const handleAnalyze = (product: Product) => {
     if (!user) {
+      const back = new URLSearchParams({ keyword, analyze: String(product.productId) });
+      if (budgetParam) back.set("budget", budgetParam);
       toast.error("请先登录");
-      router.push("/login");
+      router.push(`/login?redirect=${encodeURIComponent(`/search?${back.toString()}`)}`);
       return;
     }
     if (!queryId) {

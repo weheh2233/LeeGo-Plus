@@ -1,10 +1,10 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { 
   LoginRequest, 
+  LoginResponse,
   UserInfo, 
 } from '@/types/api';
 import { login, getProfile, refreshToken, logout } from '@/lib/api';
@@ -14,7 +14,7 @@ interface AuthContextType {
   user: UserInfo | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (account: string, password: string, loginType?: number) => Promise<void>;
+  login: (account: string, password: string, loginType?: number) => Promise<LoginResponse>;
   logout: () => Promise<void>;
   updateUser: (user: UserInfo) => void;
   checkAuth: () => Promise<void>;
@@ -26,7 +26,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserInfo | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const router = useRouter();
 
   // 清除登录状态
   const clearAuth = useCallback(() => {
@@ -105,48 +104,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clearAuth, refreshAccessToken]);
 
   // 登录
-  const handleLogin = async (loginData: LoginRequest) => {
-    try {
-      // 调用API进行登录
-      const response = await login(loginData);
-      // 修改成功码判断，兼容常见的成功状态码
-      if (response.code === RESULT_CODE.SUCCESS) {
-        const { accessToken, refreshToken: rt, userInfo } = response.data;
-        localStorage.setItem(TOKEN_KEY, accessToken);
-        localStorage.setItem(REFRESH_TOKEN_KEY, rt);
-        localStorage.setItem(USER_INFO_KEY, JSON.stringify(userInfo));
-        setUser(userInfo);
-        toast.success('登录成功');
-        router.push('/'); // 跳转到首页
-      } else {
-        throw new Error(response.message || '登录失败');
-      }
-    } catch (error) {
-      console.error('登录失败:', error);
-      toast.error('登录失败，请重试');
-      throw error;
+  /** 登录成功后只更新本地状态，跳转由调用页决定（设密页和重放搜索都需要不同落点）。 */
+  const handleLogin = async (loginData: LoginRequest): Promise<LoginResponse> => {
+    const response = await login(loginData);
+    if (response.code !== RESULT_CODE.SUCCESS) {
+      throw new Error(response.message || '登录失败');
     }
+    const { accessToken, refreshToken: rt, userInfo } = response.data;
+    localStorage.setItem(TOKEN_KEY, accessToken);
+    localStorage.setItem(REFRESH_TOKEN_KEY, rt);
+    localStorage.setItem(USER_INFO_KEY, JSON.stringify(userInfo));
+    setUser(userInfo);
+    return response.data;
   };
 
   const authLogin = async (account: string, password: string, loginType: number = 1) => {
-    // 测试模式
-    if (password === 'test_token_123456') {
-      const testUser: UserInfo = {
-        userId: 1,
-        username: account || 'test_user',
-        phone: account || '13800138000',
-        email: 'test@example.com',
-        avatarUrl: '',
-        createdAt: new Date().toISOString(),
-      };
-      localStorage.setItem(TOKEN_KEY, 'test_token_123456');
-      localStorage.setItem(REFRESH_TOKEN_KEY, 'test_refresh_token');
-      localStorage.setItem(USER_INFO_KEY, JSON.stringify(testUser));
-      setUser(testUser);
-      toast.success('测试登录成功');
-      return;
-    }
-
     // 根据登录类型构建请求数据
     const loginData: { loginType: number; account: string; password?: string; smsCode?: string } = {
       loginType,
@@ -159,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       loginData.smsCode = password; // 在验证码登录情况下，password参数实际上是验证码
     }
 
-    await handleLogin(loginData);
+    return handleLogin(loginData);
   };
 
   // 登出

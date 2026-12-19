@@ -2,12 +2,11 @@
 // ============================================
 
 import { apiClient, searchApiClient, analyzeApiClient } from './api-client';
-import { API_BASE_URL, TOKEN_KEY } from '@/config/api';
+import { API_BASE_URL, TOKEN_KEY, REFRESH_TOKEN_KEY } from '@/config/api';
 import { 
   LoginRequest, 
   LoginResponse, 
   SendSmsRequest, 
-  SendSmsResponse,
   ApiResponse, 
   ProductSearchRequest, 
   ProductSearchResponse, 
@@ -55,11 +54,22 @@ export const login = async (data: LoginRequest): Promise<ApiResponse<LoginRespon
   return response;
 };
 
-export const sendSms = async (data: SendSmsRequest): Promise<ApiResponse<SendSmsResponse>> => {
-  return apiClient.request<SendSmsResponse>('/user/sms/send', {
+export const sendSms = async (data: SendSmsRequest): Promise<ApiResponse<void>> => {
+  return apiClient.request<void>('/user/sms/send', {
     method: 'POST',
     body: data,
     requireAuth: false,
+  });
+};
+
+export const initPassword = async (data: {
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<ApiResponse<void>> => {
+  return apiClient.request<void>('/user/password/init', {
+    method: 'POST',
+    body: data,
+    requireAuth: true,
   });
 };
 
@@ -122,8 +132,7 @@ export async function streamAnalyzeProduct(
     signal,
   });
   if (!response.ok || !response.body) {
-    const body = await response.text().catch(() => '');
-    throw new Error(body || `商品分析请求失败: ${response.status}`);
+    throw await describeStreamError(response, '商品分析请求失败');
   }
 
   // 兼容后端尚未切换到 SSE 的旧实例，避免把普通 JSON 响应误判为空流。
@@ -214,6 +223,24 @@ function sessionEndpoint(path: string) {
   return `${API_BASE_URL}${path}`;
 }
 
+/** 两条 SSE 链路都没走 apiClient，登录失效和 4xx 文案要在这里统一处理。 */
+async function describeStreamError(response: Response, fallback: string): Promise<Error> {
+  if (response.status === 401) {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+    window.location.href = '/login';
+  }
+  const body = await response.text().catch(() => '');
+  let message = `${fallback}: ${response.status}`;
+  try {
+    const parsed = JSON.parse(body) as { message?: string };
+    if (parsed?.message) message = parsed.message;
+  } catch {
+    if (body) message = body;
+  }
+  return new Error(message);
+}
+
 export async function streamAnalysisSession(
   sessionId: string,
   content: string,
@@ -235,8 +262,7 @@ export async function streamAnalysisSession(
     }),
   });
   if (!response.ok || !response.body) {
-    const body = await response.text().catch(() => '');
-    throw new Error(body || `追问请求失败: ${response.status}`);
+    throw await describeStreamError(response, '追问请求失败');
   }
 
   const reader = response.body.getReader();

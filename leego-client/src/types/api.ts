@@ -58,6 +58,7 @@ export interface LoginResponse {
   accessToken: string;
   refreshToken: string;
   expiresIn: number;
+  passwordSet: boolean;
   userInfo: UserInfo;
 }
 
@@ -105,11 +106,6 @@ export interface ResetPasswordRequest {
 export interface SendSmsRequest {
   phone: string;
   type: number; // 验证码类型
-}
-
-// 发送验证码响应
-export interface SendSmsResponse {
-  smsCode: string; // 验证码 - 仅在开发环境返回
 }
 
 // 绑定手机/邮箱请求

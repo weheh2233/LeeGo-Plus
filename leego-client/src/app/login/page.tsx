@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -9,14 +9,28 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Eye, EyeOff, Mail, Lock, User, Phone, MessageSquare, LogIn } from "lucide-react";
-import { sendSms, login } from "@/lib/api";
+import { sendSms } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
 import { RESULT_CODE } from '@/config/api';
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginPageContent />
+    </Suspense>
+  );
+}
+
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { login: loginUser } = useAuth();
+  // 只接受站内路径，避免 ?redirect=//evil.com 变成开放重定向
+  const redirectParam = searchParams.get("redirect") || "/";
+  const redirectTo = redirectParam.startsWith("/") && !redirectParam.startsWith("//")
+    ? redirectParam
+    : "/";
   const [activeTab, setActiveTab] = useState<"account" | "sms">("account");
   const [formData, setFormData] = useState({
     account: "",
@@ -48,12 +62,8 @@ export default function LoginPage() {
       const response = await sendSms({ phone: formData.account, type: 2 }); // 添加type参数
       
       if (response.code === RESULT_CODE.SUCCESS) {
-        // 如果后端返回了验证码（开发环境），则显示
-        if (response.data?.smsCode) {
-          toast.success(`验证码发送成功: ${response.data.smsCode}`);
-        } else {
-          toast.success("验证码发送成功");
-        }
+        // 验证码不返回前端，演示环境需从后端日志读取
+        toast.success("验证码已发送，请查看服务端日志（演示环境）");
         
         // 开始倒计时
         setCountdown(60);
@@ -99,10 +109,13 @@ export default function LoginPage() {
       const loginType = activeTab === "account" ? 1 : 2; // 1-密码登录，2-验证码登录
       const passwordOrCode = activeTab === "account" ? formData.password : formData.smsCode;
 
-      // 调用登录API
-      await loginUser(formData.account, passwordOrCode, loginType);
+      const result = await loginUser(formData.account, passwordOrCode, loginType);
       toast.success("登录成功");
-      router.push("/");
+      if (!result.passwordSet) {
+        router.replace(`/set-password?redirect=${encodeURIComponent(redirectTo)}`);
+        return;
+      }
+      router.replace(redirectTo);
     } catch (error: any) {
       console.error("登录失败:", error);
       toast.error(error.message || "登录失败，请稍后重试");
@@ -235,7 +248,7 @@ export default function LoginPage() {
             </Button>
           </CardContent>
           <CardFooter className="justify-center text-center text-sm text-gray-500">
-            手机验证码登录会自动创建或唤醒账号
+                    新手机号验证码登录会自动注册，注册后请设置密码
           </CardFooter>
         </Card>
       </div>
