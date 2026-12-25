@@ -9,6 +9,7 @@ import com.leego.analysis.support.StructuredOutputJsonParser;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -65,13 +66,19 @@ public class ProductAnalysisAgentService {
         long startNanos = System.nanoTime();
         com.leego.analysis.agent.AnalysisAgentTools tools = new com.leego.analysis.agent.AnalysisAgentTools(context, evidenceSearchService, calculator);
         // analysisAgent 的调用：先拿原始文本自己解析，模型输出 JSON 非法时还能本地修复或重试一次
-        String rawOutput = analysisChatClient.prompt()
+        long modelStartNanos = System.nanoTime();
+        ChatResponse response = analysisChatClient.prompt()
                 .system(systemPrompt)
                 .user(buildUserPrompt(context) + "\n\n" + outputConverter.getFormat())
                 .tools(tools)
                 .call()
-                .content();
+                .chatResponse();
+        String rawOutput = response.getResult().getOutput().getText();
+        logModelUsage("analysis", context.productId(), response, modelStartNanos);
+
+        long parseStartNanos = System.nanoTime();
         ProductAnalysisAgentResult result = parseOrRepair(rawOutput, context.productId());
+        long parseElapsedMs = elapsedMillis(parseStartNanos);
 
         if (result == null || result.scores() == null) {
             throw new IllegalStateException("模型未返回可计算的 U/M 分项评分");
@@ -87,8 +94,8 @@ public class ProductAnalysisAgentService {
             }
         }
 
-        log.info("商品分析 Agent 完成: productId={}, evidenceSearchCount={}, elapsedMs={}",
-                context.productId(), tools.evidenceSearchCount(), elapsedMillis(startNanos));
+        log.info("商品分析 Agent 完成: productId={}, evidenceSearchCount={}, parseAndRepairMs={}, elapsedMs={}",
+                context.productId(), tools.evidenceSearchCount(), parseElapsedMs, elapsedMillis(startNanos));
 
         List<String> usedEvidenceIds = filterUsedEvidenceIds(
                 result.usedEvidenceIds(), tools.returnedEvidenceIds());
@@ -135,11 +142,14 @@ public class ProductAnalysisAgentService {
             }
             log.warn("模型输出不是合法 JSON，请求模型重写一次: productId={}, reason={}",
                     productId, parseFailure.getMessage());
-            String repairedOutput = analysisChatClient.prompt()
+            long modelStartNanos = System.nanoTime();
+            ChatResponse response = analysisChatClient.prompt()
                     .system(systemPrompt)
                     .user(buildRepairPrompt(rawOutput, parseFailure))
                     .call()
-                    .content();
+                    .chatResponse();
+            String repairedOutput = response.getResult().getOutput().getText();
+            logModelUsage("json-repair", productId, response, modelStartNanos);
             return jsonParser.parse(repairedOutput, ProductAnalysisAgentResult.class);
         }
     }
@@ -183,6 +193,15 @@ public class ProductAnalysisAgentService {
 
     private long elapsedMillis(long startNanos) {
         return (System.nanoTime() - startNanos) / 1_000_000;
+    }
+
+    private void logModelUsage(String phase, Long productId, ChatResponse response, long startNanos) {
+        var usage = response.getMetadata().getUsage();
+        log.info("商品分析模型调用: productId={}, phase={}, elapsedMs={}, promptTokens={}, completionTokens={}, totalTokens={}",
+                productId, phase, elapsedMillis(startNanos),
+                usage == null ? null : usage.getPromptTokens(),
+                usage == null ? null : usage.getCompletionTokens(),
+                usage == null ? null : usage.getTotalTokens());
     }
 
     public record AgentRun(
