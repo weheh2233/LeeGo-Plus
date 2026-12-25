@@ -73,7 +73,8 @@ public class EvidenceIndexInitializer {
                 log.info("未发现商品或法规证据文件，跳过证据索引初始化");
                 return;
             }
-            if (corpus.fingerprint().equals(jedisPooled.get(CORPUS_FINGERPRINT_KEY)) && hasIndexedDocument()) {
+            if (corpus.fingerprint().equals(jedisPooled.get(CORPUS_FINGERPRINT_KEY))
+                    && hasIndexedDocuments(corpus.ids())) {
                 log.info("证据语料未变化，跳过重建，文档片段数={}", corpus.documents().size());
                 return;
             }
@@ -209,10 +210,14 @@ public class EvidenceIndexInitializer {
                 .build();
     }
 
-    private boolean hasIndexedDocument() {
-        ScanResult<String> page = jedisPooled.scan(ScanParams.SCAN_POINTER_START,
-                new ScanParams().match(evidencePrefix + "*").count(1));
-        return page != null && !page.getResult().isEmpty();
+    private boolean hasIndexedDocuments(List<String> ids) {
+        if (ids.isEmpty()) {
+            return false;
+        }
+        String[] keys = ids.stream()
+                .map(id -> evidencePrefix + id)
+                .toArray(String[]::new);
+        return jedisPooled.exists(keys) == ids.size();
     }
 
     private int pruneStaleDocuments(List<String> keepIds) {
