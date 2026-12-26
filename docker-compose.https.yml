@@ -1,0 +1,7 @@
+services:
+  nginx:
+    ports:
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/leego-https.conf:/etc/nginx/conf.d/leego-https.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
