@@ -400,6 +400,13 @@ export const getAnalysisHistoryList = async (pageNum?: number, pageSize?: number
   });
 };
 
+export const getExistingAnalysis = async (analysisId: string): Promise<ApiResponse<ProductAnalyzeResponse>> => {
+  return apiClient.request<ProductAnalyzeResponse>(`/history/analysis/${encodeURIComponent(analysisId)}`, {
+    method: 'GET',
+    requireAuth: true,
+  });
+};
+
 // 用户信息相关API
 export const getProfile = async (): Promise<ApiResponse<UserInfo>> => {
   const response = await apiClient.request<UserInfo>('/user/profile', {

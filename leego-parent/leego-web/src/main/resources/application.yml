@@ -24,6 +24,8 @@ management:
       enabled: true
 
 logging:
+  pattern:
+    level: "%5p [traceId=%X{traceId:-} productId=%X{productId:-}]"
   charset:
     console: UTF-8
 
@@ -101,6 +103,9 @@ mybatis:
     map-underscore-to-camel-case: true
 
 leego:
+  web:
+    cors:
+      allowed-origins: ${LEGO_CORS_ALLOWED_ORIGINS:http://localhost:3000}
   jwt:
     secret-key: ${JWT_SECRET_KEY:leego-secret-key-for-jwt-token-generation-2026}
     ttl: ${JWT_TTL:604800000}
@@ -147,6 +152,8 @@ leego:
     retrieval:
       # hybrid=关键词+向量；keyword=仅关键词；vector=仅向量。仅用于消融实验。
       mode: ${LEGO_RAG_RETRIEVAL_MODE:hybrid}
+      # hybrid 模式下并行执行关键词与向量召回；可关闭做对照或临时回退。
+      parallel-enabled: ${LEGO_RAG_RETRIEVAL_PARALLEL_ENABLED:true}
     search-cache:
       enabled: true
       ttl-seconds: 300
@@ -163,9 +170,9 @@ leego:
       api-key: ${DASHSCOPE_API_KEY:}
       # 分析链路（商品深度分析 + VIP 追问）使用 DeepSeek；切换后用 session eval 验证工具调用。
       model: ${LEGO_ANALYSIS_MODEL:deepseek-v4.1-flash-1017}
-      max-tokens: ${LEGO_ANALYSIS_MAX_TOKENS:2000}
+      max-tokens: ${LEGO_ANALYSIS_MAX_TOKENS:8192}
   analysis:
-    prompt-version: product-analysis-agent-v2
+    prompt-version: product-analysis-agent-v3
     scoring-version: ligou-umw-v1
     evidence-index-version: analysis-evidence-v4-law
     session:

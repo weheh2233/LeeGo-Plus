@@ -35,6 +35,9 @@ public class BrowseHistoryIdVO implements Serializable {
     /** 该搜索上下文下最近一次深度分析的商品ID；没有分析过时为空 */
     private Long lastAnalyzedProductId;
 
+    /** 该搜索下最近一次分析的快照 ID */
+    private String lastAnalysisId;
+
     /** 本次搜索使用的预算；恢复搜索结果时必须一并带回 */
     private Double budget;
 

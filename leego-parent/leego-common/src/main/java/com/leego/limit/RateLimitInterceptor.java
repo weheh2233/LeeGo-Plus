@@ -16,7 +16,7 @@ import java.time.LocalDate;
 import java.util.function.Predicate;
 
 /**
- * 按接口策略限流：令牌桶管速率，日配额管总量。
+ * 按接口策略限流：令牌桶管速率，日配额可按策略启用。
  * 必须注册在 JWT 拦截器之后，否则拿不到 userId。
  */
 @Component
@@ -28,10 +28,10 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     /** dailyLimit=0 表示该接口只限速不限量。 */
     private enum Policy {
-        CHAT("chat", 10, 10 / 60.0, 50, path -> path.equals("/api/v1/chat")),
+        CHAT("chat", 10, 10 / 60.0, 0, path -> path.equals("/api/v1/chat")),
         SEARCH("search", 30, 0.5, 0, path -> path.equals("/api/v1/product/search")),
         ANALYZE("analyze", 5, 5 / 60.0, 0, path -> path.startsWith("/api/v1/product/analyze")),
-        SESSION("session", 10, 10 / 60.0, 50,
+        SESSION("session", 10, 10 / 60.0, 0,
                 path -> path.startsWith("/api/v1/analysis-sessions/") && path.endsWith("/messages"));
 
         private final String name;

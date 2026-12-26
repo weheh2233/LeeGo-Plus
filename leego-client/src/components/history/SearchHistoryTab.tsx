@@ -65,10 +65,8 @@ export function SearchHistoryTab() {
 
   /** 该搜索下已经分析过商品时，提供直接打开最近分析的快捷入口。 */
   const openLatestAnalysis = (item: HistoryItem) => {
-    if (!item.queryId || !item.lastAnalyzedProductId) return;
-    router.push(
-      `/analyze?productId=${item.lastAnalyzedProductId}&queryId=${encodeURIComponent(item.queryId)}`,
-    );
+    if (!item.lastAnalysisId) return;
+    router.push(`/analyze?analysisId=${encodeURIComponent(item.lastAnalysisId)}`);
   };
 
   const handleRemoveHistory = async (historyId?: number) => {
@@ -183,7 +181,7 @@ export function SearchHistoryTab() {
                     <Search className="mr-1 h-4 w-4" />
                     恢复搜索
                   </Button>
-                  {item.queryId && item.lastAnalyzedProductId ? (
+                  {item.lastAnalysisId ? (
                     <Button variant="outline" size="sm" onClick={() => openLatestAnalysis(item)}>
                       <Sparkles className="mr-1 h-4 w-4" />
                       查看最近分析

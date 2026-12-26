@@ -22,7 +22,7 @@ public interface PlatformPriceMapper {
         WHERE pp.product_id = #{productId} AND pp.is_available = 1
         ORDER BY pp.price ASC
         """)
-    @Results({
+    @Results(id = "platformPriceResultMap", value = {
         @Result(property = "id", column = "id"),
         @Result(property = "productId", column = "product_id"),
         @Result(property = "platformId", column = "platform_id"),
@@ -36,6 +36,47 @@ public interface PlatformPriceMapper {
         @Result(property = "updatedAt", column = "updated_at")
     })
     List<PlatformPrice> selectByProductId(@Param("productId") Long productId);
+
+    /** Fetch available prices for a whole result page in one query. */
+    @Select({
+        "<script>",
+        "SELECT pp.*, pf.code AS platform_code, pf.name AS platform_name",
+        "FROM platform_price pp",
+        "LEFT JOIN platform pf ON pp.platform_id = pf.id",
+        "WHERE pp.is_available = 1 AND pp.product_id IN",
+        "<foreach collection='productIds' item='id' open='(' separator=',' close=')'>",
+        "#{id}",
+        "</foreach>",
+        "ORDER BY pp.product_id, pp.price ASC",
+        "</script>"
+    })
+    @ResultMap("platformPriceResultMap")
+    List<PlatformPrice> selectAvailableByProductIds(@Param("productIds") List<Long> productIds);
+
+    /** Aggregate the same available-price rows used by the existing per-product queries. */
+    @Select({
+        "<script>",
+        "SELECT product_id, COUNT(*) AS available_count,",
+        "<choose>",
+        "<when test='includeMinPrice'>MIN(price) AS min_price</when>",
+        "<otherwise>NULL AS min_price</otherwise>",
+        "</choose>",
+        "FROM platform_price",
+        "WHERE is_available = 1 AND product_id IN",
+        "<foreach collection='productIds' item='id' open='(' separator=',' close=')'>",
+        "#{id}",
+        "</foreach>",
+        "GROUP BY product_id",
+        "</script>"
+    })
+    @Results({
+        @Result(property = "productId", column = "product_id"),
+        @Result(property = "minPrice", column = "min_price"),
+        @Result(property = "availableCount", column = "available_count")
+    })
+    List<ProductPriceStats> selectAvailableStatsByProductIds(
+            @Param("productIds") List<Long> productIds,
+            @Param("includeMinPrice") boolean includeMinPrice);
 
     /**
      * 查询商品的最低价格

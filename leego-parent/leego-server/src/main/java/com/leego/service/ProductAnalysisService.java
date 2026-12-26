@@ -28,6 +28,9 @@ public interface ProductAnalysisService {
         return analyzeProduct(productId, userId, queryId, null);
     }
 
+    /** 只读取指定用户已有的分析快照，不启动模型或创建新分析。 */
+    ProductAnalyzeVO getExistingAnalysis(String analysisId, Long userId);
+
     /**
      * 批量分析商品
      *

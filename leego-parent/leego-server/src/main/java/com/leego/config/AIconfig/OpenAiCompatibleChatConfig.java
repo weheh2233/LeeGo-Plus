@@ -56,7 +56,7 @@ public class OpenAiCompatibleChatConfig {
     @Value("${leego.ai.home-chat.max-tokens:800}")
     private int homeChatMaxTokens;
 
-    @Value("${leego.ai.analysis.max-tokens:2000}")
+    @Value("${leego.ai.analysis.max-tokens:8192}")
     private int analysisMaxTokens;
 
     @Bean("homeChatModel")

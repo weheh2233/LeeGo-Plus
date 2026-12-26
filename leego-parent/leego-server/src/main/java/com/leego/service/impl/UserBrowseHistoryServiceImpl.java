@@ -2,6 +2,7 @@ package com.leego.service.impl;
 
 import com.leego.dto.PageQuery;
 import com.leego.entity.UserSearchRecord;
+import com.leego.entity.ProductAiAnalysis;
 import com.leego.exception.BusinessException;
 import com.leego.mapper.ProductAiAnalysisMapper;
 import com.leego.mapper.UserSearchRecordMapper;
@@ -75,13 +76,15 @@ public class UserBrowseHistoryServiceImpl implements UserBrowseHistoryService {
     }
 
     private BrowseHistoryIdVO convertToVO(UserSearchRecord record) {
+        ProductAiAnalysis latest = latestAnalysis(record);
         return BrowseHistoryIdVO.builder()
                 .id(record.getId())
                 .userId(String.valueOf(record.getUserId()))
                 .msg(record.getKeyword())
                 .queryId(record.getQueryId())
                 .resultProductIds(record.getResultProductIds())
-                .lastAnalyzedProductId(latestAnalyzedProductId(record))
+                .lastAnalyzedProductId(latest == null ? null : latest.getProductId())
+                .lastAnalysisId(latest == null ? null : latest.getAnalysisId())
                 .budget(record.getBudget())
                 .viewedAt(record.getLastActiveAt() == null ? record.getCreatedAt() : record.getLastActiveAt())
                 .build();
@@ -90,11 +93,11 @@ public class UserBrowseHistoryServiceImpl implements UserBrowseHistoryService {
     /**
      * 每条历史记录定位一次最近分析的商品，一页最多十条轻量索引查询。
      */
-    private Long latestAnalyzedProductId(UserSearchRecord record) {
+    private ProductAiAnalysis latestAnalysis(UserSearchRecord record) {
         if (record.getQueryId() == null || record.getQueryId().isBlank()) {
             return null;
         }
-        return productAiAnalysisMapper.selectLatestProductIdByQueryIdAndUser(
+        return productAiAnalysisMapper.selectLatestByQueryIdAndUser(
                 record.getUserId(), record.getQueryId());
     }
 }

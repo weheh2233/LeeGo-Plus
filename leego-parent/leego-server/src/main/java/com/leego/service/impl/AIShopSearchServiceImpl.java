@@ -9,7 +9,9 @@ import com.leego.records.ProductInfo;
 import com.leego.service.AIShopSearchService;
 import com.leego.service.ProductCandidateSearchService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -18,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -43,6 +46,7 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
     private final ProductMapper productMapper;
     private final UserSearchRecordMapper searchRecordMapper;
     private final ProductCandidateSearchService candidateSearchService;
+    private final ThreadPoolTaskExecutor searchCountExecutor;
 
     @Value("${leego.rag.index-version}")
     private String indexVersion;
@@ -50,11 +54,13 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
     public AIShopSearchServiceImpl(
             ProductMapper productMapper,
             UserSearchRecordMapper searchRecordMapper,
-            ProductCandidateSearchService candidateSearchService
+            ProductCandidateSearchService candidateSearchService,
+            @Qualifier("searchCountExecutor") ThreadPoolTaskExecutor searchCountExecutor
     ) {
         this.productMapper = productMapper;
         this.searchRecordMapper = searchRecordMapper;
         this.candidateSearchService = candidateSearchService;
+        this.searchCountExecutor = searchCountExecutor;
     }
 
     @Override
@@ -158,10 +164,27 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
         if (productIds == null || productIds.isEmpty()) {
             return;
         }
+        List<Long> ids = List.copyOf(productIds);
+        long queuedAt = System.nanoTime();
         try {
-            productMapper.batchIncrementSearchCount(productIds);
+            searchCountExecutor.execute(() -> updateProductSearchCounts(ids, traceId, queuedAt));
         } catch (Exception e) {
-            log.warn("[{}] 商品搜索次数更新失败，不影响搜索结果返回", traceId, e);
+            log.warn("[{}] 商品搜索计数提交失败 - 商品数: {}，不影响搜索结果返回", traceId, ids.size(), e);
+        }
+    }
+
+    private void updateProductSearchCounts(List<Long> productIds, String traceId, long queuedAt) {
+        long startNanos = System.nanoTime();
+        long queuedMs = TimeUnit.NANOSECONDS.toMillis(startNanos - queuedAt);
+        try {
+            int updatedRows = productMapper.batchIncrementSearchCount(productIds);
+            log.info("[{}] 商品搜索计数更新完成 - 商品数: {}, 更新行数: {}, 排队: {}ms, 执行: {}ms",
+                    traceId, productIds.size(), updatedRows, queuedMs,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+        } catch (Exception e) {
+            log.warn("[{}] 商品搜索次数更新失败 - 商品数: {}, 排队: {}ms, 执行: {}ms，不影响搜索结果返回",
+                    traceId, productIds.size(), queuedMs,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos), e);
         }
     }
 
@@ -188,7 +211,8 @@ public class AIShopSearchServiceImpl implements AIShopSearchService {
                     pageNum, pageSize, total, false);
         }
 
-        List<ProductInfo> products = candidateSearchService.hydrateProducts(pageProductIds, budget);
+        List<ProductInfo> products = candidateSearchService.hydrateProducts(
+                pageProductIds, budget, traceId);
         log.info("[{}] MySQL回查完成 - 耗时: {}ms", traceId, System.currentTimeMillis() - hydrateStart);
 
         // 商品真正出现在当前搜索结果页时计数；隐藏候选、VIP Tool 候选和深度分析不计入。

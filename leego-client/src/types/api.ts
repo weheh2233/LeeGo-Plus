@@ -325,6 +325,7 @@ export interface HistoryItem {
   queryId?: string;
   resultProductIds?: string;  // 后端返回的字段
   lastAnalyzedProductId?: number | null;  // 该搜索下最近一次分析的商品
+  lastAnalysisId?: string | null;
   budget?: number | null;  // 本次搜索使用的预算，恢复搜索时必须带回
   viewedAt: string;
 }

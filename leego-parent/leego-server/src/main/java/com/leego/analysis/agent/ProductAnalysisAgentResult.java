@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.leego.analysis.scoring.LigouScoreInput;
 import com.leego.entity.PlatformPrice;
 import com.leego.entity.Product;
+import com.leego.entity.ProductAiAnalysis;
 import com.leego.entity.UserSearchRecord;
 import com.leego.mapper.PlatformPriceMapper;
 import com.leego.mapper.ProductMapper;
@@ -62,7 +63,16 @@ public record ProductAnalysisAgentResult(
             if (budgetValue != null && budgetValue <= 0) {
                 throw new IllegalArgumentException("预算必须大于 0");
             }
+            return buildContext(productId, userId, normalizedQueryId, searchRecord.getKeyword(), budgetValue);
+        }
 
+        public AnalysisContext createFromSnapshot(ProductAiAnalysis snapshot) {
+            return buildContext(snapshot.getProductId(), snapshot.getUserId(), snapshot.getQueryId(),
+                    "", snapshot.getBudget() == null ? null : snapshot.getBudget().doubleValue());
+        }
+
+        private AnalysisContext buildContext(Long productId, Long userId, String queryId,
+                                             String keyword, Double budgetValue) {
             Product product = productMapper.selectById(productId);
             if (product == null) {
                 throw new IllegalArgumentException("商品不存在");
@@ -80,14 +90,14 @@ public record ProductAnalysisAgentResult(
             return new AnalysisContext(
                     productId,
                     userId,
-                    normalizedQueryId,
-                    nullToEmpty(searchRecord.getKeyword()).trim(),
+                    queryId,
+                    nullToEmpty(keyword).trim(),
                     budget,
                     product,
                     prices,
                     minPrice,
                     productContent,
-                    buildSemanticCacheText(searchRecord.getKeyword(), budget, product),
+                    buildSemanticCacheText(keyword, budget, product),
                     budgetBucket(budget),
                     SecureUtil.sha256(productContent),
                     SecureUtil.sha256(buildPriceVersionSource(prices))

@@ -68,3 +68,4 @@ logs/
 .vercel/
 **/.vercel/
 docker-compose.override.yml
+/backups/

@@ -58,5 +58,5 @@ public interface ProductCandidateSearchService {
     /**
      * 按既定商品 ID 顺序回查商品展示信息，不产生搜索计数副作用。
      */
-    List<ProductInfo> hydrateProducts(List<Long> productIds, Double budget);
+    List<ProductInfo> hydrateProducts(List<Long> productIds, Double budget, String traceId);
 }

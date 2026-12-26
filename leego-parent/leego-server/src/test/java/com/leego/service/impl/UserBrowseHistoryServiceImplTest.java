@@ -2,6 +2,7 @@ package com.leego.service.impl;
 
 import com.leego.dto.PageQuery;
 import com.leego.entity.UserSearchRecord;
+import com.leego.entity.ProductAiAnalysis;
 import com.leego.mapper.ProductAiAnalysisMapper;
 import com.leego.mapper.UserSearchRecordMapper;
 import com.leego.result.PageResult;
@@ -39,13 +40,16 @@ class UserBrowseHistoryServiceImplTest {
 
         when(searchMapper.countByUserId(7L)).thenReturn(2L);
         when(searchMapper.selectPageByUserId(7L, 0, 10)).thenReturn(List.of(withAnalysis, withoutAnalysis));
-        when(analysisMapper.selectLatestProductIdByQueryIdAndUser(7L, "q_1")).thenReturn(12L);
-        when(analysisMapper.selectLatestProductIdByQueryIdAndUser(7L, "q_2")).thenReturn(null);
+        ProductAiAnalysis latest = new ProductAiAnalysis();
+        latest.setAnalysisId("a_12");
+        latest.setProductId(12L);
+        when(analysisMapper.selectLatestByQueryIdAndUser(7L, "q_1")).thenReturn(latest);
 
         PageResult<BrowseHistoryIdVO> result = service.getBrowseHistoryList(new PageQuery(), 7L);
 
         assertEquals(2, result.getRecords().size());
         assertEquals(12L, result.getRecords().get(0).getLastAnalyzedProductId());
+        assertEquals("a_12", result.getRecords().get(0).getLastAnalysisId());
         assertNull(result.getRecords().get(1).getLastAnalyzedProductId());
     }
 }

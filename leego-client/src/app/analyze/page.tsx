@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import CircularProgress from '@/components/ui/CircularProgress';
-import { analyzeProduct, analyzeRecommendedProduct, streamAnalyzeProduct } from '@/lib/api';
+import { analyzeProduct, analyzeRecommendedProduct, getExistingAnalysis, streamAnalyzeProduct } from '@/lib/api';
 import { AnalysisFollowUp } from '@/components/analysis/AnalysisFollowUp';
+import { AnalysisScoreGauge } from '@/components/analysis/AnalysisScoreGauge';
 import { ProductAnalyzeResponse } from '@/types/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -25,8 +25,8 @@ function score(value?: number | null) {
   return value === null || value === undefined ? '暂无' : value.toFixed(1);
 }
 
-function Panel({ title, icon, children, className = '' }: { title: string; icon: React.ReactNode; children: React.ReactNode; className?: string }) {
-  return <section className={`flex flex-col rounded-[20px] border border-white/70 bg-white/90 p-4 shadow-[0_14px_36px_rgba(58,65,120,0.07)] md:p-5 ${className}`}><div className="mb-3 flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">{icon}</span><h2 className="text-sm font-semibold tracking-tight text-slate-950">{title}</h2></div>{children}</section>;
+function Panel({ title, icon, children, className = '', cream = false }: { title: string; icon: React.ReactNode; children: React.ReactNode; className?: string; cream?: boolean }) {
+  return <section className={`flex flex-col rounded-[20px] border p-4 shadow-[0_14px_36px_rgba(58,65,120,0.07)] md:p-5 ${cream ? 'border-[#ede9df] bg-[#fffdf8]' : 'border-white/70 bg-white/90'} ${className}`}><div className="mb-3 flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">{icon}</span><h2 className="text-sm font-semibold tracking-tight text-slate-950">{title}</h2></div>{children}</section>;
 }
 
 function AnalysisLoadingState({ recommended, currentStage }: { recommended: boolean; currentStage?: string | null }) {
@@ -90,13 +90,13 @@ function AnalyzePageContent() {
   const productId = Number(searchParams.get('productId'));
   const queryId = searchParams.get('queryId') || '';
   const sessionId = searchParams.get('sessionId') || '';
+  const historyAnalysisId = searchParams.get('analysisId') || '';
   const recommended = Boolean(sessionId);
   const budgetParam = searchParams.get('budget') || '';
   const urlBudget = budgetParam ? Number(budgetParam) : null;
   const hasUrlBudget = urlBudget !== null && Number.isFinite(urlBudget) && urlBudget > 0;
-  // URL 没带 budget 时不拦截：后端会按 queryId 读取 user_search_record 里保存的预算，
-  // 历史记录、收藏、分类页等恢复入口因此不会被要求重新填写预算。
-  const [budgetDecision, setBudgetDecision] = useState<'pending' | 'skip' | 'submit'>('submit');
+  // URL 未带预算时先让用户确认本次是否使用预算。
+  const [budgetDecision, setBudgetDecision] = useState<'pending' | 'skip' | 'submit'>(hasUrlBudget || historyAnalysisId ? 'submit' : 'pending');
   const [budgetInput, setBudgetInput] = useState(hasUrlBudget ? String(urlBudget) : '');
   const [selectedBudget, setSelectedBudget] = useState<number | null>(hasUrlBudget ? urlBudget : null);
 
@@ -108,8 +108,10 @@ function AnalyzePageContent() {
     }
     if (authLoading) return;
     if (!user) { toast.error('请先登录'); router.push('/login'); return; }
-    if (!Number.isInteger(productId) || productId <= 0 || (!queryId && !sessionId)) { toast.error('分析参数不完整，请从搜索结果重新进入'); router.push('/'); return; }
-    const analysisKey = sessionId
+    if (!historyAnalysisId && (!Number.isInteger(productId) || productId <= 0 || (!queryId && !sessionId))) { toast.error('分析参数不完整，请从搜索结果重新进入'); router.push('/'); return; }
+    const analysisKey = historyAnalysisId
+      ? `history:${historyAnalysisId}`
+      : sessionId
       ? `recommendation:${sessionId}:${productId}`
       : `search:${queryId}:${productId}:${selectedBudget ?? 'none'}`;
     if (requestedAnalysisKeyRef.current === analysisKey) return;
@@ -118,7 +120,23 @@ function AnalyzePageContent() {
     setLoading(true);
     setAnalysisError(null);
     setAnalysisStage(null);
-    if (sessionId) {
+    if (historyAnalysisId) {
+      getExistingAnalysis(historyAnalysisId)
+        .then((response) => {
+          if (!isCurrentRequest()) return;
+          if (response.code === RESULT_CODE.SUCCESS && response.data) {
+            setAnalysis(response.data);
+          } else {
+            setAnalysisError(response.message || '历史分析读取失败');
+          }
+        })
+        .catch((error) => {
+          if (isCurrentRequest()) {
+            setAnalysisError(error instanceof Error ? error.message : '历史分析读取失败');
+          }
+        })
+        .finally(() => { if (isCurrentRequest()) setLoading(false); });
+    } else if (sessionId) {
       analyzeRecommendedProduct(sessionId, productId)
         .then((response) => {
           if (!isCurrentRequest()) return;
@@ -175,7 +193,7 @@ function AnalyzePageContent() {
         if (isCurrentRequest()) { console.error('分析失败:', error); setAnalysisError('分析失败，请稍后重试'); toast.error('分析失败，请稍后重试'); }
       }).finally(() => { if (isCurrentRequest()) setLoading(false); });
     }
-  }, [authLoading, productId, queryId, router, sessionId, user, budgetDecision, selectedBudget]);
+  }, [authLoading, productId, queryId, router, sessionId, historyAnalysisId, user, budgetDecision, selectedBudget]);
 
   const levelStyle = useMemo(() => {
     const level = analysis?.ligouLevel || '';
@@ -193,20 +211,11 @@ function AnalyzePageContent() {
     const params = new URLSearchParams(searchParams.toString());
     params.set('budget', String(value));
     router.replace(`/analyze?${params.toString()}`, { scroll: false });
-    setSelectedBudget(value);
-    setBudgetDecision('submit');
   };
 
   const handleSkipBudget = () => {
     setSelectedBudget(null);
     setBudgetDecision('skip');
-  };
-
-  const handleReopenBudget = () => {
-    // 优先回填本次分析实际使用的预算（URL 参数或后端从搜索记录读出的预算），避免用户重新回忆。
-    const currentBudget = selectedBudget ?? analysis?.budget ?? null;
-    setBudgetInput(currentBudget !== null && currentBudget !== undefined ? String(currentBudget) : '');
-    setBudgetDecision('pending');
   };
 
   if (budgetDecision === 'pending') {
@@ -261,31 +270,84 @@ function AnalyzePageContent() {
   return <MainLayout showFooter={false}>
     <div className="min-h-screen bg-[#f7f8fc]">
       <div className="mx-auto w-full max-w-[1840px] px-4 pb-8 pt-4 sm:px-6 lg:px-8">
-        <button type="button" onClick={() => router.back()} className="mb-4 inline-flex items-center gap-2 text-xs font-medium text-slate-500 transition hover:text-indigo-700"><ArrowLeft className="h-4 w-4" />返回搜索结果</button>
+        <button type="button" onClick={() => router.back()} className="mb-4 inline-flex items-center gap-2 text-xs font-medium text-slate-500 transition hover:text-indigo-700"><ArrowLeft className="h-4 w-4" />{historyAnalysisId ? '返回历史记录' : '返回搜索结果'}</button>
         <header className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-indigo-600"><Sparkles className="h-3.5 w-3.5" />AI 商品决策</div><h1 className="max-w-4xl text-2xl font-bold tracking-[-0.035em] text-slate-950 sm:text-3xl">{analysis.productName}</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">从价格、实用价值、市场表现和风险证据出发，给你一份可以直接做决定的分析。</p></div><div className="flex flex-wrap gap-1.5"><Badge className={`rounded-full border px-2.5 py-1 text-xs ${levelStyle}`}>{analysis.ligouLevel || statusLabel}</Badge>{analysis.brand && <Badge variant="outline" className="rounded-full border-violet-200 bg-white/80 px-2.5 py-1 text-xs text-violet-700"><Tag className="mr-1 h-3 w-3" />{analysis.brand}</Badge>}{analysis.category && <Badge variant="outline" className="rounded-full border-cyan-200 bg-white/80 px-2.5 py-1 text-xs text-cyan-700">{analysis.category}</Badge>}</div></header>
 
         <div className="rounded-[28px] border-2 border-slate-900/10 bg-white/55 p-3 shadow-[0_20px_60px_rgba(58,65,120,0.1)] backdrop-blur sm:p-4 lg:p-5">
         <div className="grid grid-cols-12 gap-3 grid-rows-[minmax(190px,auto)_minmax(130px,auto)_minmax(120px,auto)_minmax(72px,auto)]">
-          <Panel title="商品分析" icon={<Sparkles className="h-4 w-4" />} className="min-h-[320px] col-start-1 col-span-4 row-start-1 row-span-2"><HoverPreview preview={analysis.summary || '暂无结论'}><p className="line-clamp-[5] text-base font-semibold leading-7 tracking-[-0.01em] text-slate-950">{analysis.summary || '暂无结论'}</p></HoverPreview><div className="mt-auto pt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-xl bg-rose-50 p-2.5"><p className="text-xs text-rose-500">当前最低价</p><p className="mt-1 text-base font-bold text-rose-600">{price(analysis.minPrice)}</p></div><div className="rounded-xl bg-indigo-50 p-2.5"><p className="text-xs text-indigo-500">预算上限</p><p className="mt-1 text-base font-bold text-indigo-700">{analysis.budget == null ? '未设置' : price(analysis.budget)}</p></div><div className="rounded-xl bg-cyan-50 p-2.5"><p className="text-xs text-cyan-600">评分模式</p><p className="mt-1 text-sm font-bold text-cyan-700">{statusLabel}</p></div></div></Panel>
+          <Panel title="商品分析" icon={<Sparkles className="h-4 w-4" />} className="min-h-[320px] col-start-1 col-span-4 row-start-1 row-span-2"><HoverPreview preview={analysis.summary || '暂无结论'} variant="reading" title="商品分析全文"><p className="line-clamp-[5] text-base font-semibold leading-7 tracking-[-0.01em] text-slate-950">{analysis.summary || '暂无结论'}</p></HoverPreview><div className="mt-auto pt-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><div className="rounded-xl bg-rose-50 p-2.5"><p className="text-xs text-rose-500">当前最低价</p><p className="mt-1 text-base font-bold text-rose-600">{price(analysis.minPrice)}</p></div><div className="rounded-xl bg-indigo-50 p-2.5"><p className="text-xs text-indigo-500">预算上限</p><p className="mt-1 text-base font-bold text-indigo-700">{analysis.budget == null ? '未设置' : price(analysis.budget)}</p></div><div className="rounded-xl bg-cyan-50 p-2.5"><p className="text-xs text-cyan-600">评分模式</p><p className="mt-1 text-sm font-bold text-cyan-700">{statusLabel}</p></div></div></Panel>
 
-          <Panel title="理购值" icon={<ShieldCheck className="h-4 w-4" />} className="h-[300px] bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white col-start-5 col-span-5 row-start-1"><div className="flex h-full flex-col items-center justify-center"><p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-100">Purchase signal</p>{hasScore ? <CircularProgress value={analysis.ligouValue as number} size={170} strokeWidth={11} label="理购值" labelClassName="text-xs text-indigo-100" valueClassName="text-4xl" animateFill /> : <div className="mt-4 rounded-2xl border border-white/20 bg-white/10 p-3 text-center text-sm leading-5 text-indigo-50">当前为 {statusLabel}<br />不展示最终理购值</div>}{!hasScore && analysis.scoreMode === 'NO_BUDGET' && !recommended && <button type="button" onClick={handleReopenBudget} className="mt-2 text-xs font-medium text-indigo-100 underline underline-offset-4">补充预算，查看理购值</button>}<div className="mt-1 flex items-center gap-2 text-xs text-emerald-100"><CheckCircle2 className="h-4 w-4" />后端分析结果</div></div></Panel>
+          <Panel title="理购值" icon={<ShieldCheck className="h-4 w-4" />} cream={hasScore} className="h-[300px] col-start-5 col-span-5 row-start-1">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-center px-1">
+              {hasScore ? (
+                <AnalysisScoreGauge value={analysis.ligouValue as number} level={analysis.ligouLevel} budget={analysis.budget} minPrice={analysis.minPrice} marketScore={analysis.marketPerformanceScore} />
+              ) : (
+                <div className="text-center">
+                  <p className="text-base font-semibold text-slate-800">暂不显示理购值</p>
+                  <p className="mt-2 text-xs leading-5 text-slate-500">{statusLabel}</p>
+                </div>
+              )}
+            </div>
+          </Panel>
 
-          <Panel title="先看风险" icon={<AlertTriangle className="h-4 w-4" />} className="min-h-[320px] border-rose-100 bg-gradient-to-br from-rose-50 to-white col-start-10 col-span-3 row-start-1 row-span-2"><div className="space-y-2">{risks.length ? risks.slice(0, 3).map((risk) => <HoverPreview key={risk} preview={risk} className="rounded-xl border border-rose-100 bg-white/80 p-2.5"><p className="line-clamp-2 text-sm font-medium leading-6 text-rose-800">{risk}</p></HoverPreview>) : <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800">当前没有识别到明显消费风险。</div>}{analysis.legalWarning && <HoverPreview preview={analysis.legalWarning} className="border-t border-rose-200 pt-2 text-xs leading-5 text-rose-700"><span className="line-clamp-2">{analysis.legalWarning}</span></HoverPreview>}</div></Panel>
+          <Panel title="先看风险" icon={<AlertTriangle className="h-4 w-4" />} className="min-h-[320px] border-rose-100 bg-gradient-to-br from-rose-50 to-white col-start-10 col-span-3 row-start-1 row-span-2">
+            <div className="space-y-2">
+              {risks.length ? risks.slice(0, 3).map((risk, index) => (
+                <HoverPreview key={risk} preview={risk} variant="detail" title={`风险提示 ${index + 1}`} tone="rose" className="rounded-xl border border-rose-100 bg-white/80 p-2.5">
+                  <p className="line-clamp-2 text-sm font-medium leading-6 text-rose-800">{risk}</p>
+                </HoverPreview>
+              )) : <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800">当前没有识别到明显消费风险。</div>}
+              {analysis.legalWarning && (
+                <HoverPreview preview={analysis.legalWarning} variant="detail" title="法规提醒" tone="rose" className="border-t border-rose-200 pt-2 text-xs leading-5 text-rose-700">
+                  <span className="line-clamp-2">{analysis.legalWarning}</span>
+                </HoverPreview>
+              )}
+            </div>
+          </Panel>
 
           <Panel title="平台价格" icon={<Store className="h-4 w-4" />} className="min-h-[170px] col-start-1 col-span-4 row-start-3"><div className="divide-y divide-slate-100">{analysis.platforms?.length ? analysis.platforms.slice(0, 4).map((platform) => <div key={`${platform.platformId}-${platform.shopName}`} className="flex items-center justify-between gap-4 py-2 first:pt-0"><HoverPreview preview={platform.shopName} className="min-w-0"><p className="max-w-[180px] truncate text-sm font-medium text-slate-800">{platform.shopName}</p><p className="mt-0.5 text-xs text-slate-400">平台 {platform.platformId}</p></HoverPreview><p className="font-mono text-lg font-bold text-rose-600">{price(platform.price)}</p></div>) : <p className="text-sm text-slate-400">暂无可展示的平台报价</p>}</div></Panel>
 
           <Panel title="分项评分" icon={<CheckCircle2 className="h-4 w-4" />} className="col-start-5 col-span-5 row-start-2"><div className="grid grid-cols-3 gap-2">{[['实用价值', analysis.utilityScore], ['预算适配', analysis.marketFitScore], ['市场表现', analysis.marketPerformanceScore], ['基础分 Lgo', analysis.baseScore], ['价格系数 K', analysis.priceCoefficient], ['最终理购值', analysis.ligouValue]].map(([label, value], index) => <div key={label} className={`rounded-xl p-2.5 transition-all duration-200 ease-out hover:scale-[1.06] hover:shadow-[0_8px_22px_rgba(58,65,120,0.14)] hover:ring-1 hover:ring-slate-900/5 ${['bg-violet-50', 'bg-amber-50', 'bg-cyan-50', 'bg-blue-50', 'bg-rose-50', 'bg-emerald-50'][index]}`}><p className="text-xs text-slate-500">{label}</p><p className="mt-0.5 font-mono text-lg font-bold text-slate-900">{score(value as number | null | undefined)}</p></div>)}</div></Panel>
 
-          <Panel title="证据与缺口" icon={<ShieldCheck className="h-4 w-4" />} className="min-h-[170px] col-start-5 col-span-5 row-start-3"><div className="space-y-2">{analysis.usedEvidence?.length ? analysis.usedEvidence.slice(0, 2).map((item) => <HoverPreview key={item.evidenceId} preview={item.content} className="border-l-2 border-indigo-400 pl-2"><p className="mt-0.5 text-sm font-medium text-slate-800">{item.title}</p><p className="mt-0.5 line-clamp-1 text-xs leading-5 text-slate-500">{item.content}</p><p className="mt-0.5 text-[11px] leading-4 text-slate-400">{item.sourceFile ? `原文 ${item.sourceFile}${item.chunkIndex ? ` 第 ${item.chunkIndex} 块` : ''}` : item.evidenceId}{item.sourceUrl ? <> · <a className="underline" href={item.sourceUrl} target="_blank" rel="noreferrer">来源</a></> : null}</p></HoverPreview>) : <p className="text-sm text-slate-400">暂无已采用证据</p>}<HoverPreview preview={analysis.missingEvidence?.join('；') || '暂无'} className="border-t border-slate-100 pt-2 text-xs leading-5 text-slate-500"><span className="line-clamp-1">资料缺口：{analysis.missingEvidence?.join('；') || '暂无'}</span></HoverPreview></div></Panel>
+          <Panel title="证据与缺口" icon={<ShieldCheck className="h-4 w-4" />} className="min-h-[170px] col-start-5 col-span-5 row-start-3">
+            <div className="space-y-2">
+              {analysis.usedEvidence?.length ? analysis.usedEvidence.slice(0, 2).map((item) => (
+                <HoverPreview key={item.evidenceId} preview={item.content} variant="detail" title={item.title || '证据原文'} tone="indigo" className="border-l-2 border-indigo-400 pl-2">
+                  <p className="mt-0.5 text-sm font-medium text-slate-800">{item.title}</p>
+                  <p className="mt-0.5 line-clamp-1 text-xs leading-5 text-slate-500">{item.content}</p>
+                  <p className="mt-0.5 text-[11px] leading-4 text-slate-400">{item.sourceFile ? `原文 ${item.sourceFile}${item.chunkIndex ? ` 第 ${item.chunkIndex} 块` : ''}` : item.evidenceId}{item.sourceUrl ? <> · <a className="underline" href={item.sourceUrl} target="_blank" rel="noreferrer">来源</a></> : null}</p>
+                </HoverPreview>
+              )) : <p className="text-sm text-slate-400">暂无已采用证据</p>}
+              <HoverPreview preview={analysis.missingEvidence?.join('；') || '暂无'} variant="detail" title="资料缺口" tone="slate" className="border-t border-slate-100 pt-2 text-xs leading-5 text-slate-500">
+                <span className="line-clamp-1">资料缺口：{analysis.missingEvidence?.join('；') || '暂无'}</span>
+              </HoverPreview>
+            </div>
+          </Panel>
 
-          <Panel title="替代方案" icon={<Tag className="h-4 w-4" />} className="min-h-[170px] col-start-10 col-span-3 row-start-3"><div className="space-y-2"><HoverPreview preview={analysis.zeroCostAlternative || '暂无'} className="rounded-xl bg-amber-50 p-2.5"><p className="text-xs font-medium text-amber-600">零成本替代</p><p className="mt-0.5 line-clamp-2 text-sm leading-5 text-amber-900">{analysis.zeroCostAlternative || '暂无'}</p></HoverPreview><HoverPreview preview={analysis.alternatives?.join('；') || '暂无'} className="rounded-xl bg-slate-50 p-2.5"><p className="text-xs font-medium text-slate-500">其他替代</p><p className="mt-0.5 line-clamp-2 text-sm leading-5 text-slate-700">{analysis.alternatives?.join('；') || '暂无'}</p></HoverPreview></div></Panel>
+          <Panel title="替代方案" icon={<Tag className="h-4 w-4" />} className="min-h-[170px] col-start-10 col-span-3 row-start-3">
+            <div className="space-y-2">
+              <HoverPreview preview={analysis.zeroCostAlternative || '暂无'} variant="detail" title="零成本替代" tone="amber" className="rounded-xl bg-amber-50 p-2.5">
+                <p className="text-xs font-medium text-amber-600">零成本替代</p>
+                <p className="mt-0.5 line-clamp-2 text-sm leading-5 text-amber-900">{analysis.zeroCostAlternative || '暂无'}</p>
+              </HoverPreview>
+              <HoverPreview preview={analysis.alternatives?.join('；') || '暂无'} variant="detail" title="其他替代" tone="slate" className="rounded-xl bg-slate-50 p-2.5">
+                <p className="text-xs font-medium text-slate-500">其他替代</p>
+                <p className="mt-0.5 line-clamp-2 text-sm leading-5 text-slate-700">{analysis.alternatives?.join('；') || '暂无'}</p>
+              </HoverPreview>
+            </div>
+          </Panel>
 
-          <div className="flex min-h-[82px] items-center justify-center rounded-[18px] border border-indigo-300 bg-gradient-to-r from-indigo-100 via-violet-50 to-cyan-100 p-3 col-start-1 col-span-9 row-start-4"><AnalysisFollowUp analysisId={analysis.analysisId} analysisContext={{ productName: analysis.productName, score: analysis.ligouValue, summary: analysis.summary, risks }} /></div>
         </div>
+        <AnalysisFollowUp analysisId={analysis.analysisId} analysisContext={{ productName: analysis.productName, score: analysis.ligouValue, summary: analysis.summary, risks }} />
         </div>
       </div>
     </div>
   </MainLayout>;
 }
 
-export default function AnalyzePage() { return <Suspense fallback={<MainLayout showFooter={false}><div className="mx-auto max-w-7xl px-5 py-8"><Skeleton className="h-8 w-56" /></div></MainLayout>}><AnalyzePageContent /></Suspense>; }
+function AnalyzePageRoute() {
+  const searchParams = useSearchParams();
+  return <AnalyzePageContent key={searchParams.toString()} />;
+}
+
+export default function AnalyzePage() { return <Suspense fallback={<MainLayout showFooter={false}><div className="mx-auto max-w-7xl px-5 py-8"><Skeleton className="h-8 w-56" /></div></MainLayout>}><AnalyzePageRoute /></Suspense>; }

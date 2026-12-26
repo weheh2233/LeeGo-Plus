@@ -3,6 +3,7 @@ package com.leego.service.impl;
 import com.leego.analysis.agent.ProductAnalysisAgentResult;
 import com.leego.analysis.agent.ProductAnalysisAgentService;
 import com.leego.analysis.agent.AnalysisContext;
+import com.leego.analysis.observability.AnalysisLogContext;
 import com.leego.analysis.scoring.LigouCalculationResult;
 import com.leego.analysis.scoring.LigouScoreInput;
 import com.leego.analysis.scoring.LigouValueCalculator;
@@ -10,6 +11,7 @@ import com.leego.analysis.support.AnalysisSemanticCacheService;
 import com.leego.analysis.support.AnalysisSnapshotPayload;
 import com.leego.analysis.support.AnalysisSnapshotService;
 import com.leego.entity.ProductAiAnalysis;
+import com.leego.exception.BusinessException;
 import com.leego.limit.RateLimitService;
 import com.leego.records.ProductAnalyzeVO;
 import com.leego.service.ProductAnalysisService;
@@ -40,8 +42,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ProductAnalysisServiceImpl implements ProductAnalysisService {
 
-    /** 每个用户每天最多真正调用模型的次数，命中缓存不计。 */
-    private static final int ANALYZE_DAILY_LIMIT = 20;
+    /** 0 表示暂不限制每日真实模型调用次数；请求速率仍由 RateLimitInterceptor 控制。 */
+    private static final int ANALYZE_DAILY_LIMIT = 0;
 
     private final ProductAnalysisAgentResult.ContextFactory contextFactory;
     private final AnalysisSemanticCacheService semanticCacheService;
@@ -52,9 +54,36 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
     private final RateLimitService rateLimitService;
 
     @Override
-    public ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId, Double budget) {
-        long startTime = System.currentTimeMillis();
+    public ProductAnalyzeVO getExistingAnalysis(String analysisId, Long userId) {
+        if (userId == null) {
+            throw new BusinessException(403, "用户未登录");
+        }
+        ProductAiAnalysis existing = analysisMapper.selectOwnedByAnalysisId(analysisId, userId);
+        if (existing == null) {
+            throw new BusinessException(404, "分析记录不存在或无权访问");
+        }
+        AnalysisContext context = contextFactory.createFromSnapshot(existing);
+        return toResponse(context, snapshotService.reuseExisting(existing), false);
+    }
 
+    @Override
+    public ProductAnalyzeVO analyzeProduct(Long productId, Long userId, String queryId, Double budget) {
+        try (AnalysisLogContext ignored = AnalysisLogContext.open(productId)) {
+            long startNanos = System.nanoTime();
+            boolean success = false;
+            log.info("event=analysis.request.start");
+            try {
+                ProductAnalyzeVO result = doAnalyzeProduct(productId, userId, queryId, budget);
+                success = true;
+                return result;
+            } finally {
+                log.info("event=analysis.request.end status={} elapsedMs={}",
+                        success ? "success" : "failed", (System.nanoTime() - startNanos) / 1_000_000);
+            }
+        }
+    }
+
+    private ProductAnalyzeVO doAnalyzeProduct(Long productId, Long userId, String queryId, Double budget) {
         try {
             boolean explicitBudget = budget != null;
             AnalysisContext context = explicitBudget
@@ -89,8 +118,12 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
                 snapshot = semanticCacheService.find(context)
                         // A cache hit is already a usable analysis. Copying it would create a
                         // duplicate database row every time another query hit the cache.
-                        .map(hit -> snapshotService.reuseExisting(hit.snapshot()))
+                        .map(hit -> {
+                            log.info("event=analysis.cache.hit analysisId={}", hit.snapshot().getAnalysisId());
+                            return snapshotService.reuseExisting(hit.snapshot());
+                        })
                         .orElseGet(() -> {
+                            log.info("event=analysis.cache.miss");
                             requireAnalyzeQuota(userId);
                             return snapshotService.saveGenerated(context, agentService.analyze(context));
                         });
@@ -109,9 +142,6 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
 
             ProductAnalyzeVO result = toResponse(context, snapshot);
 
-            long endTime = System.currentTimeMillis();
-            log.info("⏱️ 商品分析完成: productId={}, 耗时={} ms", productId, (endTime - startTime));
-
             return result;
 
         } catch (IllegalArgumentException | SecurityException e) {
@@ -124,9 +154,10 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
         }
     }
 
-    /** 日配额只在真正要调模型时扣，缓存命中不消耗额度。 */
+    /** 日配额关闭期间不扣次数；设为正数即可恢复每日真实模型调用上限。 */
     private void requireAnalyzeQuota(Long userId) {
-        if (!rateLimitService.consumeDaily("quota:analyze:u" + userId + ":" + LocalDate.now(), ANALYZE_DAILY_LIMIT)) {
+        if (ANALYZE_DAILY_LIMIT > 0
+                && !rateLimitService.consumeDaily("quota:analyze:u" + userId + ":" + LocalDate.now(), ANALYZE_DAILY_LIMIT)) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "今日分析次数已用完，请明天再试");
         }
     }
@@ -135,10 +166,18 @@ public class ProductAnalysisServiceImpl implements ProductAnalysisService {
             AnalysisContext context,
             AnalysisSnapshotService.Snapshot snapshot
     ) {
+        return toResponse(context, snapshot, true);
+    }
+
+    private ProductAnalyzeVO toResponse(
+            AnalysisContext context,
+            AnalysisSnapshotService.Snapshot snapshot,
+            boolean recalculateForBudget
+    ) {
         AnalysisSnapshotPayload payload = snapshot.payload();
         LigouScoreInput scores = payload.scores();
         LigouCalculationResult calculation = payload.calculation();
-        if (context.budget() != null && scores != null) {
+        if (recalculateForBudget && context.budget() != null && scores != null) {
             // 分析内容可以跨用户共享，但预算系数必须按当前用户自己的预算重算。
             try {
                 calculation = calculator.calculate(scores, context.minPrice(), context.budget());

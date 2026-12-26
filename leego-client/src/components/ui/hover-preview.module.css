@@ -1,0 +1,15 @@
+.content {
+  transform-origin: var(--radix-hover-card-content-transform-origin);
+  animation: preview-enter 180ms cubic-bezier(.2, .8, .2, 1) both;
+  scrollbar-color: #cbd4d2 transparent;
+  scrollbar-width: thin;
+}
+
+@keyframes preview-enter {
+  from { opacity: 0; transform: translateY(5px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content { animation: none; }
+}

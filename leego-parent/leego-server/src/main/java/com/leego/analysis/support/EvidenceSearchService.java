@@ -31,10 +31,12 @@ public class EvidenceSearchService {
     /** 按商品主键检索，供追问会话等只有 productId 的调用方复用。 */
     public List<EvidenceItem> search(Long productId, String query, String scope, int requestedTopK) {
         if (query == null || query.isBlank() || productId == null) {
+            log.info("event=analysis.evidence.end status=skipped productId={} reason=missing-input resultCount=0", productId);
             return Collections.emptyList();
         }
         int topK = Math.max(1, Math.min(requestedTopK <= 0 ? 5 : requestedTopK, 5));
         String normalizedScope = normalizeScope(scope);
+        long startNanos = System.nanoTime();
 
         try {
             SearchRequest request = SearchRequest.builder()
@@ -43,15 +45,23 @@ public class EvidenceSearchService {
                     .similarityThreshold(0.55)
                     .filterExpression(buildFilter(productId, normalizedScope))
                     .build();
-            return evidenceVectorStore.similaritySearch(request).stream()
+            List<Document> documents = evidenceVectorStore.similaritySearch(request);
+            List<EvidenceItem> results = documents.stream()
                     .map(this::toEvidenceItem)
                     .filter(item -> item.evidenceId() != null && item.content() != null)
                     .collect(Collectors.toList());
+            log.info("event=analysis.evidence.end status=success productId={} scope={} topK={} candidateCount={} resultCount={} elapsedMs={}",
+                    productId, normalizedScope, topK, documents.size(), results.size(), elapsedMillis(startNanos));
+            return results;
         } catch (Exception e) {
-            log.warn("商品证据检索失败，按无证据降级: productId={}, scope={}",
-                    productId, normalizedScope, e);
+            log.warn("event=analysis.evidence.end status=degraded productId={} scope={} topK={} resultCount=0 elapsedMs={}",
+                    productId, normalizedScope, topK, elapsedMillis(startNanos), e);
             return Collections.emptyList();
         }
+    }
+
+    private long elapsedMillis(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
     }
 
     private String buildFilter(Long productId, String scope) {

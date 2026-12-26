@@ -1,0 +1,107 @@
+.root {
+  --accent: #237b63;
+  --accent-soft: rgba(35, 123, 99, .12);
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  container-type: inline-size;
+}
+
+.root[data-tone="consider"] {
+  --accent: #a56d25;
+  --accent-soft: rgba(165, 109, 37, .13);
+}
+
+.root[data-tone="caution"] {
+  --accent: #b75b55;
+  --accent-soft: rgba(183, 91, 85, .13);
+}
+
+.body {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 3vw, 36px);
+}
+
+.dial {
+  position: relative;
+  flex: 0 1 224px;
+  min-width: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 66%);
+}
+
+.gauge {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+}
+
+.gauge:active { cursor: grabbing; }
+.gauge:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 50%; }
+.track { fill: none; stroke: #e4e6df; stroke-width: 7; }
+.arc { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; }
+.tick { stroke: #bdc5bd; stroke-width: 1.15; opacity: .7; }
+.major { stroke-width: 1.8; }
+.active { stroke: var(--accent); opacity: .8; }
+.thumb { fill: #fffdf8; stroke: var(--accent); stroke-width: 2.4; filter: drop-shadow(0 2px 3px rgba(34, 50, 42, .16)); }
+.thumbCore { fill: var(--accent); pointer-events: none; }
+
+.center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.caption { color: #78837b; font-size: 11px; letter-spacing: .03em; }
+.number {
+  margin-top: 2px;
+  color: var(--accent);
+  font-family: "SF Pro Display", "Inter", "Helvetica Neue", "PingFang SC", sans-serif;
+  font-size: clamp(36px, 4vw, 58px);
+  font-weight: 580;
+  letter-spacing: -.055em;
+  line-height: 1.13;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum", "lnum";
+}
+.scale { color: #8d9990; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.details {
+  display: flex;
+  flex: 0 1 180px;
+  min-width: 120px;
+  flex-direction: column;
+  gap: 9px;
+}
+.micro { color: #7e8b81; font-size: 11px; }
+.grade { color: var(--accent); font-size: 19px; font-weight: 650; letter-spacing: -.025em; }
+.rule { height: 1px; background: #e5e7df; }
+.detailRow { display: flex; justify-content: space-between; gap: 12px; color: #758078; font-size: 11px; white-space: nowrap; }
+.detailRow strong { color: #354840; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.hint { margin: 3px 0 0; color: #8b948b; font-size: 11px; line-height: 1.55; }
+.hint span { color: var(--accent); }
+
+@container (max-width: 360px) {
+  .details { display: none; }
+  .dial { flex-basis: 210px; }
+  .number { font-size: 52px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .arc, .tick, .number, .grade, .thumb, .thumbCore { transition: stroke .2s ease, fill .2s ease, color .2s ease; }
+}

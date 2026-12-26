@@ -6,6 +6,7 @@ import com.leego.entity.PlatformPrice;
 import com.leego.entity.Product;
 import com.leego.index.ProductRerankService;
 import com.leego.mapper.PlatformPriceMapper;
+import com.leego.mapper.ProductPriceStats;
 import com.leego.mapper.ProductMapper;
 import com.leego.records.CandidateCacheItem;
 import com.leego.records.CandidateCachePayload;
@@ -21,6 +22,7 @@ import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -38,6 +40,9 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -78,6 +83,7 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
     private final VectorStore vectorStore;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final Executor productRecallExecutor;
 
     /** 没有任何词法命中时，候选相对最高 RRF 分数的最低保留比例。 */
     @Value("${leego.rag.rerank.no-lexical-relative-threshold:0.90}")
@@ -131,7 +137,30 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
     @Value("${leego.rag.retrieval.mode:hybrid}")
     private String retrievalMode;
 
+    /** 可关闭并行召回做同环境对照或临时回退。 */
+    @Value("${leego.rag.retrieval.parallel-enabled:true}")
+    private boolean parallelRecallEnabled;
+
     @Autowired
+    public ProductCandidateSearchServiceImpl(
+            ProductMapper productMapper,
+            PlatformPriceMapper platformPriceMapper,
+            VectorStore vectorStore,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            EsService esService,
+            @Qualifier("productRecallExecutor") Executor productRecallExecutor
+    ) {
+        this.productMapper = productMapper;
+        this.platformPriceMapper = platformPriceMapper;
+        this.esService = esService;
+        this.vectorStore = vectorStore;
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = objectMapper;
+        this.productRecallExecutor = productRecallExecutor;
+    }
+
+    /** Compatibility constructor for focused unit tests. */
     public ProductCandidateSearchServiceImpl(
             ProductMapper productMapper,
             PlatformPriceMapper platformPriceMapper,
@@ -140,12 +169,8 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
             ObjectMapper objectMapper,
             EsService esService
     ) {
-        this.productMapper = productMapper;
-        this.platformPriceMapper = platformPriceMapper;
-        this.esService = esService;
-        this.vectorStore = vectorStore;
-        this.redisTemplate = redisTemplate;
-        this.objectMapper = objectMapper;
+        this(productMapper, platformPriceMapper, vectorStore, redisTemplate,
+                objectMapper, esService, Runnable::run);
     }
 
     /** Compatibility constructor for focused unit tests that do not exercise retrieval. */
@@ -202,10 +227,32 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
             String mode = normalizedRetrievalMode();
             long recallStart = System.nanoTime();
             log.info("[{}] 检索模式: {}", actualTraceId, mode);
-            List<ScoredProduct> keywordCandidates = "vector".equals(mode)
-                    ? List.of() : esRecall(normalizedQuery, actualTraceId); //esRecall  BM25召回
-            List<ScoredProduct> vectorCandidates = "keyword".equals(mode)
-                    ? List.of() : vectorRecall(normalizedQuery, actualTraceId);  //vectorRecall  向量召回
+            List<ScoredProduct> keywordCandidates;
+            List<ScoredProduct> vectorCandidates;
+            if ("hybrid".equals(mode) && parallelRecallEnabled) {
+                CompletableFuture<List<ScoredProduct>> keywordFuture;
+                long submittedAt = System.nanoTime();
+                try {
+                    keywordFuture = CompletableFuture.supplyAsync(
+                            () -> {
+                                log.info("[{}] 关键词召回任务开始 - queueMs={}",
+                                        actualTraceId, elapsedMillis(submittedAt));
+                                return esRecall(normalizedQuery, actualTraceId);
+                            }, productRecallExecutor);
+                } catch (RejectedExecutionException ex) {
+                    log.warn("[{}] 关键词召回任务提交失败，改为请求线程执行 - waitMs={}, reason={}",
+                            actualTraceId, elapsedMillis(submittedAt), ex.toString());
+                    keywordFuture = CompletableFuture.completedFuture(
+                            esRecall(normalizedQuery, actualTraceId));
+                }
+                vectorCandidates = vectorRecall(normalizedQuery, actualTraceId);
+                keywordCandidates = keywordFuture.join();
+            } else {
+                keywordCandidates = "vector".equals(mode)
+                        ? List.of() : esRecall(normalizedQuery, actualTraceId);
+                vectorCandidates = "keyword".equals(mode)
+                        ? List.of() : vectorRecall(normalizedQuery, actualTraceId);
+            }
             log.info("[{}] 召回完成 - 模式: {}, 关键词: {}, 向量: {}, 耗时: {}ms",
                     actualTraceId, mode, keywordCandidates.size(), vectorCandidates.size(),
                     elapsedMillis(recallStart));
@@ -223,7 +270,7 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
 
         // 业务重排会读取商品事实和最低价，但不会修改商品搜索次数。
         List<RankedProduct> rankedProducts = businessRerank(
-                fusedCandidates, normalizedQuery, budget, minimum);
+                fusedCandidates, normalizedQuery, budget, minimum, actualTraceId);
         rankedProducts = applyProductRerank(normalizedQuery, rankedProducts);
         return rankedProducts.stream()
                 .map(RankedProduct::getProductId)
@@ -315,40 +362,44 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
     }
 
     private List<ScoredProduct> esRecall(String normalizedQuery, String traceId) {
+        long esStart = System.nanoTime();
         try {
             if (esService == null) {
                 return mysqlKeywordFallback(normalizedQuery, traceId);
             }
             List<com.leego.entity.ProductKeywordHit> products = esService.query(normalizedQuery, KEYWORD_TOP_K);
+            log.info("[{}] ES关键词召回 - hits={}, elapsedMs={}",
+                    traceId, products.size(), elapsedMillis(esStart));
             if (products.isEmpty()) {
                 log.info("[{}] ES关键词无命中，降级 MySQL FULLTEXT", traceId);
                 return mysqlKeywordFallback(normalizedQuery, traceId);
             }
-            log.debug("[{}] 关键词召回完成 - query: {}, 结果数: {}",
-                    traceId, normalizedQuery, products.size());
             return products.stream()
                     .map(hit -> new ScoredProduct(hit.getProductId(), hit.getRelevance(), "keyword"))
                     .collect(Collectors.toList());
         } catch (Exception ex) {
-            log.info("[{}] 关键词召回失败", traceId, ex);
+            log.warn("[{}] ES关键词召回失败 - elapsedMs={}",
+                    traceId, elapsedMillis(esStart), ex);
             return mysqlKeywordFallback(normalizedQuery, traceId);
         }
     }
 
     private List<ScoredProduct> mysqlKeywordFallback(String normalizedQuery, String traceId) {
+        long start = System.nanoTime();
         try {
             List<com.leego.entity.ProductKeywordHit> products = productMapper.fullTextSearch(
                     expandKeywordQuery(normalizedQuery), KEYWORD_TOP_K);
             if (products.isEmpty() && isSingleChineseTerm(normalizedQuery)) {
                 products = productMapper.shortKeywordSearch(normalizedQuery, KEYWORD_TOP_K);
             }
-            log.debug("[{}] MySQL关键词降级完成 - query: {}, 结果数: {}",
-                    traceId, normalizedQuery, products.size());
+            log.info("[{}] MySQL关键词降级完成 - hits={}, elapsedMs={}",
+                    traceId, products.size(), elapsedMillis(start));
             return products.stream()
                     .map(hit -> new ScoredProduct(hit.getProductId(), hit.getRelevance(), "keyword-fallback"))
                     .collect(Collectors.toList());
         } catch (Exception ex) {
-            log.warn("[{}] MySQL关键词降级也失败", traceId, ex);
+            log.warn("[{}] MySQL关键词降级也失败 - elapsedMs={}",
+                    traceId, elapsedMillis(start), ex);
             return List.of();
         }
     }
@@ -366,27 +417,38 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
         if (ids.isEmpty()) {
             return List.of();
         }
-        return hydrateProducts(ids.subList(0, Math.min(safeLimit, ids.size())), budget);
+        return hydrateProducts(ids.subList(0, Math.min(safeLimit, ids.size())), budget, traceId);
     }
 
     @Override
-    public List<ProductInfo> hydrateProducts(List<Long> productIds, Double budget) {
+    public List<ProductInfo> hydrateProducts(List<Long> productIds, Double budget, String traceId) {
         if (productIds == null || productIds.isEmpty()) {
             return List.of();
         }
         // MySQL 是商品事实源；候选缓存只保存 ID 和分数，展示前必须回查最新商品和报价。
+        long productStart = System.nanoTime();
         Map<Long, Product> productMap = productMapper.selectBatchIds(productIds).stream()
                 .collect(Collectors.toMap(Product::getId, product -> product));
+        double productReadMs = elapsedMillis(productStart);
+        if (productMap.isEmpty()) {
+            return List.of();
+        }
+        List<Long> existingIds = productIds.stream().filter(productMap::containsKey).toList();
+        long priceStart = System.nanoTime();
+        Map<Long, List<PlatformPrice>> pricesByProduct = platformPriceMapper
+                .selectAvailableByProductIds(existingIds).stream()
+                .collect(Collectors.groupingBy(PlatformPrice::getProductId));
+        double priceReadMs = elapsedMillis(priceStart);
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-        return productIds.stream()
+        List<ProductInfo> result = productIds.stream()
                 .map(productId -> {
                     Product product = productMap.get(productId);
                     if (product == null) {
                         return null;
                     }
                     // 查询平台报价，用于比较价格并生成展示标签；本方法不增加搜索次数。
-                    List<PlatformPrice> prices = platformPriceMapper.selectByProductId(productId);
+                    List<PlatformPrice> prices = pricesByProduct.getOrDefault(productId, List.of());
                     List<ProductInfo.PlatformInfo> platforms = prices.stream()
                             .filter(price -> price.getPrice() != null)
                             .map(price -> new ProductInfo.PlatformInfo(
@@ -406,6 +468,9 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
                 })
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
+        log.info("[{}] 商品展示回查 - requested={}, returned={}, productReadMs={}, priceReadMs={}",
+                traceId, productIds.size(), result.size(), productReadMs, priceReadMs);
+        return result;
     }
 
     /**
@@ -501,54 +566,77 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
             List<ScoredProduct> candidates,
             String normalizedQuery,
             Double budget,
-            int minimumCandidates
+            int minimumCandidates,
+            String traceId
     ) {
         if (candidates.isEmpty()) {
             return List.of();
         }
+        long start = System.nanoTime();
         List<Long> productIds = candidates.stream()
                 .map(ScoredProduct::getProductId)
                 .collect(Collectors.toList());
         List<Product> products = productMapper.selectBatchIds(productIds);
+        double productReadMs = elapsedMillis(start);
         Map<Long, Product> productMap = products.stream()
                 .collect(Collectors.toMap(Product::getId, product -> product));
 
+        // 对简短的中文商品名要求足够的连续词片段命中，防止“折叠自行车”
+        // 仅因“折叠”召回手机支架，再被最少候选数兜底强行展示。
         Set<Long> lexicalMatchIds = products.stream()
                 .filter(product -> matchesQuery(product, normalizedQuery))
                 .map(Product::getId)
                 .collect(Collectors.toSet());
-        List<ScoredProduct> filtered = candidates;
+        boolean guardWeakRecall = lexicalMatchIds.isEmpty()
+                && isShortChineseProductPhrase(normalizedQuery);
+        List<ScoredProduct> eligible = guardWeakRecall
+                ? candidates.stream()
+                        .filter(candidate -> {
+                            Product product = productMap.get(candidate.getProductId());
+                            return product != null
+                                    && hasProductPhraseCoverage(product, normalizedQuery);
+                        })
+                        .toList()
+                : candidates;
+        List<ScoredProduct> filtered = eligible;
         if (lexicalMatchIds.isEmpty()) {
             // 没有词法命中时不能把所有向量候选都展示出来，只保留接近最高相关性的候选。
-            double topScore = candidates.stream()
+            double topScore = eligible.stream()
                     .map(ScoredProduct::getScore)
                     .filter(Objects::nonNull)
                     .max(Double::compareTo)
                     .orElse(0.0);
             double floor = topScore * noLexicalRelativeThreshold;
-            filtered = candidates.stream()
+            filtered = eligible.stream()
                     .filter(candidate -> candidate.getScore() != null && candidate.getScore() >= floor)
                     .collect(Collectors.toList());
-            if (filtered.size() < Math.min(minimumCandidates, candidates.size())) {
-                filtered = candidates.stream().limit(minimumCandidates).collect(Collectors.toList());
+            if (filtered.size() < Math.min(minimumCandidates, eligible.size())) {
+                filtered = eligible.stream().limit(minimumCandidates).collect(Collectors.toList());
             }
         } else if (lexicalMatchIds.size() >= minimumCandidates) {
             // 词法命中足够多时，过滤掉泛相似商品，避免类别串召回。
-            filtered = candidates.stream()
+            filtered = eligible.stream()
                     .filter(candidate -> lexicalMatchIds.contains(candidate.getProductId()))
                     .collect(Collectors.toList());
         } else {
             // 词法命中太少说明查询表达和商品命名不连续；硬过滤会丢掉大量强替代品，
             // 因此保留完整候选，用排序加分把精确命中留在前面。
-            filtered = candidates;
+            filtered = eligible;
         }
 
+        List<Long> filteredIds = filtered.stream().map(ScoredProduct::getProductId).toList();
+        long priceStart = System.nanoTime();
+        boolean hasBudget = budget != null && budget > 0;
+        Map<Long, ProductPriceStats> priceStats = filteredIds.isEmpty()
+                ? Map.of()
+                : platformPriceMapper.selectAvailableStatsByProductIds(filteredIds, hasBudget).stream()
+                        .collect(Collectors.toMap(ProductPriceStats::getProductId, stats -> stats));
+        double priceReadMs = elapsedMillis(priceStart);
         Map<Long, Double> lowestPrices = new HashMap<>();
-        for (Long productId : productIds) {
-            Double minPrice = platformPriceMapper.selectMinPriceByProductId(productId);
-            if (minPrice != null) {
-                lowestPrices.put(productId, minPrice);
-            }
+        if (hasBudget) {
+            priceStats.values().stream()
+                    .filter(stats -> stats.getMinPrice() != null)
+                    .forEach(stats -> lowestPrices.put(stats.getProductId(), stats.getMinPrice()));
         }
         int maxSearchCount = productMap.values().stream()
                 .map(Product::getSearchCount)
@@ -564,11 +652,12 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
                 continue;
             }
             double relevance = calculateRelevanceScore(candidate);
-            double completeness = calculateDataCompletenessScore(product);
+            double completeness = calculateDataCompletenessScore(product,
+                    priceStats.get(product.getId()));
             double popularity = calculatePopularityScore(product, maxSearchCount);
             double lexicalBonus = lexicalMatchIds.contains(product.getId()) ? lexicalMatchBoost : 0;
             double rankScore;
-            if (budget != null && budget > 0) {
+            if (hasBudget) {
                 // 有预算时：相关性保证准确，为主要业务排序因素。
                 // 相关性 85% + 预算适配 5% + 信息完整度 5% + 搜索热度 2%。
                 rankScore = 0.85 * relevance
@@ -588,6 +677,9 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
         // 分数相同按 productId 排序，保证分页边界稳定，不因 Map/数据库返回顺序漂移。
         ranked.sort(Comparator.comparingDouble(RankedProduct::getRankScore)
                 .reversed().thenComparing(RankedProduct::getProductId));
+        log.info("[{}] 业务重排明细 - candidates={}, eligible={}, products={}, ranked={}, budgetPresent={}, productReadMs={}, priceReadMs={}, elapsedMs={}",
+                traceId, candidates.size(), eligible.size(), products.size(), ranked.size(), hasBudget,
+                productReadMs, priceReadMs, elapsedMillis(start));
         return ranked;
     }
 
@@ -610,14 +702,15 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
         return clampScore(score);
     }
 
-    private double calculateDataCompletenessScore(Product product) {
+    private double calculateDataCompletenessScore(Product product, ProductPriceStats priceStats) {
         // 信息完整度分：字段有内容就给分，和关键词是否命中无关。
         // 商品名称25 + 品牌15 + 分类15 + 平台价格数量20 + 商品描述15 + 规格参数10 = 100。
         double score = 0;
         if (hasText(product.getName())) score += 25;
         if (hasText(product.getBrand())) score += 15;
         if (hasText(product.getCategory())) score += 15;
-        int priceCount = platformPriceMapper.countByProductId(product.getId());
+        int priceCount = priceStats == null || priceStats.getAvailableCount() == null
+                ? 0 : priceStats.getAvailableCount();
         // 平台报价最多按 PLATFORM_PRICE_COUNT 个计满，避免报价平台过多导致完整度超过 100。
         score += Math.min(priceCount, PLATFORM_PRICE_COUNT) * (20.0 / PLATFORM_PRICE_COUNT);
         if (hasText(product.getDescription())) score += 15;
@@ -656,6 +749,26 @@ public class ProductCandidateSearchServiceImpl implements ProductCandidateSearch
         return terms.length > 1 && Arrays.stream(terms)
                 .filter(term -> term.length() >= 2)
                 .allMatch(searchableText::contains);
+    }
+
+    private boolean isShortChineseProductPhrase(String query) {
+        return query != null && query.matches("[\\p{IsHan}]{4,5}");
+    }
+
+    private boolean hasProductPhraseCoverage(Product product, String query) {
+        String text = String.join(" ",
+                Optional.ofNullable(product.getName()).orElse(""),
+                Optional.ofNullable(product.getBrand()).orElse(""),
+                Optional.ofNullable(product.getCategory()).orElse(""))
+                .replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+        int matches = 0;
+        int pairs = query.length() - 1;
+        for (int i = 0; i < pairs; i++) {
+            if (text.contains(query.substring(i, i + 2))) {
+                matches++;
+            }
+        }
+        return matches >= Math.ceil(pairs * 0.6);
     }
 
     private String expandKeywordQuery(String normalizedQuery) {

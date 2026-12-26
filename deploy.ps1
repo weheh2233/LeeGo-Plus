@@ -77,7 +77,6 @@ switch ($ACTION) {
     
     "restart" {
         Write-Host "Restarting all services..." -ForegroundColor Cyan
-        Invoke-Expression "$DOCKER_COMPOSE down"
         Invoke-Expression "$DOCKER_COMPOSE up -d --build"
         Write-Host "Services restarted" -ForegroundColor Green
     }

@@ -77,7 +77,6 @@ case $ACTION in
     
     restart)
         echo "🔄 重启所有服务..."
-        $DOCKER_COMPOSE down
         $DOCKER_COMPOSE up -d --build
         echo "✅ 服务重启成功"
         ;;

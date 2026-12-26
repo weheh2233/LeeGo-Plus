@@ -1,17 +1,15 @@
-version: '3.8'
-
 services:
   # MySQL 数据库服务
   mysql:
     image: mysql:8.0.45
     container_name: leego-mysql
-    restart: "no"
+    restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请先在 .env 中设置 MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-leego}
       TZ: Asia/Shanghai
     ports:
-      - "${MYSQL_PORT:-3307}:3306"
+      - "127.0.0.1:${MYSQL_PORT:-3307}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./leego-parent/docker.mysql.init/01-init-schema.sql:/docker-entrypoint-initdb.d/01-init-schema.sql
@@ -32,13 +30,14 @@ services:
 
   # Redis 服务
   redis:
-    image: redis/redis-stack:latest
+    # Pin the Redis Stack release so a restart cannot silently upgrade Redis.
+    image: redis/redis-stack:7.4.0-v8
     container_name: leego-redis
-    restart: "no"
+    restart: unless-stopped
     environment:
       REDIS_ARGS: "--requirepass ${REDIS_PASSWORD:?请先在 .env 中设置 REDIS_PASSWORD}"
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     networks:
@@ -50,6 +49,49 @@ services:
       retries: 5
       start_period: 10s
 
+  # MySQL logical backups. Backups are written to ./backups/mysql on the host.
+  mysql-backup:
+    image: mysql:8.0.45
+    container_name: leego-mysql-backup
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-leego}
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD:?请先在 .env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_BACKUP_INTERVAL_SECONDS: ${MYSQL_BACKUP_INTERVAL_SECONDS:-86400}
+      MYSQL_BACKUP_RETENTION_DAYS: ${MYSQL_BACKUP_RETENTION_DAYS:-7}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./backups/mysql:/backups
+    networks:
+      - leego-network
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        mkdir -p /backups
+        while :; do
+          timestamp="$$(date +%Y%m%d_%H%M%S)"
+          dump_file="/backups/leego_$${timestamp}.sql"
+          mysqldump \
+            --host=mysql \
+            --port=3306 \
+            --user=root \
+            --single-transaction \
+            --routines \
+            --events \
+            --triggers \
+            --hex-blob \
+            "$${MYSQL_DATABASE}" > "$${dump_file}"
+          gzip -f "$${dump_file}"
+          find /backups -type f -name 'leego_*.sql.gz' \
+            -mtime +"$${MYSQL_BACKUP_RETENTION_DAYS}" -delete
+          sleep "$${MYSQL_BACKUP_INTERVAL_SECONDS}"
+        done
+
   # Elasticsearch keyword/BM25 search service
   elasticsearch:
     image: leego-elasticsearch:8.18.8-ik
@@ -57,14 +99,14 @@ services:
       context: .
       dockerfile: Dockerfile.elasticsearch
     container_name: leego-elasticsearch
-    restart: "no"
+    restart: unless-stopped
     environment:
       - discovery.type=single-node
       - xpack.security.enabled=false
       - xpack.security.enrollment.enabled=false
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
     ports:
-      - "${ELASTICSEARCH_PORT:-9200}:9200"
+      - "127.0.0.1:${ELASTICSEARCH_PORT:-9200}:9200"
     volumes:
       - elasticsearch-data:/usr/share/elasticsearch/data
     networks:
@@ -82,7 +124,7 @@ services:
       context: ./leego-parent
       dockerfile: ../Dockerfile.backend
     container_name: leego-backend
-    restart: "no"
+    restart: unless-stopped
     environment:
       # 数据库配置
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/leego?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
@@ -94,12 +136,16 @@ services:
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
       # Elasticsearch 配置
       SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+      # 生产环境必须显式提供随机 JWT 密钥
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?请先在 .env 中设置 JWT_SECRET_KEY}
+      # 允许的浏览器来源，多个来源用逗号分隔
+      LEGO_CORS_ALLOWED_ORIGINS: ${LEGO_CORS_ALLOWED_ORIGINS:-http://localhost:3000}
       # AI API Key（从环境变量或 .env 文件读取）
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY}
       # JVM 参数
       JAVA_OPTS: -Xms512m -Xmx1024m -XX:+UseG1GC
     ports:
-      - "${BACKEND_PORT:-8080}:8080"
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     depends_on:
       mysql:
         condition: service_healthy
@@ -112,7 +158,7 @@ services:
     volumes:
       - backend-logs:/app/logs
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/"]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health/readiness"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -124,19 +170,20 @@ services:
       context: ./leego-client
       dockerfile: ../Dockerfile.frontend
       args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080/api/v1}
+        NEXT_PUBLIC_API_BASE_URL: /api/v1
     container_name: leego-frontend
-    restart: "no"
+    restart: unless-stopped
     environment:
       # 浏览器侧访问的 API 地址（同源 /api 或外部地址）
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080/api/v1}
+      NEXT_PUBLIC_API_BASE_URL: /api/v1
       # 服务端使用的内部 API 地址（容器内使用服务名）
       INTERNAL_API_BASE_URL: http://backend:8080
       NODE_ENV: production
     ports:
-      - "${FRONTEND_PORT:-3000}:3000"
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - leego-network
     healthcheck:
@@ -145,6 +192,22 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: leego-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_PORT:-80}:80"
+    volumes:
+      - ./nginx/leego.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - leego-network
 
 volumes:
   mysql-data:

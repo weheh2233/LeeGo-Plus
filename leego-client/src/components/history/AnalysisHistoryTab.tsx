@@ -63,15 +63,8 @@ export function AnalysisHistoryTab() {
     loadAnalyses(1);
   }, [authLoading, loadAnalyses]);
 
-  /** 不带 budget：后端会恢复该「用户+商品+搜索」的最新快照并使用快照记录的预算。 */
   const openAnalysis = (item: AnalysisHistoryItem) => {
-    if (!item.queryId) {
-      toast.error('该分析对应的搜索上下文已失效，无法恢复');
-      return;
-    }
-    router.push(
-      `/analyze?productId=${item.productId}&queryId=${encodeURIComponent(item.queryId)}`,
-    );
+    router.push(`/analyze?analysisId=${encodeURIComponent(item.analysisId)}`);
   };
 
   if (loading) {

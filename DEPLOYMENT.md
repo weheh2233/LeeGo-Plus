@@ -39,7 +39,9 @@ sudo chmod +x /usr/local/bin/docker-compose
 1. 访问 [阿里云 DashScope 控制台](https://dashscope.console.aliyun.com/)
 2. 注册/登录账号
 3. 创建 API Key
-4. 将 API Key 填入 `.env` 文件的 `DASHSCOPE_API_KEY` 字段
+4. 将新 Key 只写入服务器上的 `.env` 文件，不要提交到 Git、文档或聊天记录
+
+如果 Key 曾经出现在仓库、日志或截图中，先在控制台撤销旧 Key，再生成新 Key。轮换完成后再部署。
 
 ---
 
@@ -111,13 +113,12 @@ NEXT_PUBLIC_API_BASE_URL=http://localhost:8080/api/v1  # 前端访问后端的�
 #### 1. DASHSCOPE_API_KEY
 - **必须配置**，否则 AI 功能无法使用
 - 获取地址：https://dashscope.console.aliyun.com/
-- **竞赛专用 API Key**: `<redacted>`
+- 只填写控制台新生成的 Key，不要在仓库中保存真实值
 
 **配置方式：**
 
-直接在 .env 文件中填写：
 ```bash
-DASHSCOPE_API_KEY=<redacted>
+DASHSCOPE_API_KEY=<new-key-from-dashscope-console>
 ```
 
 #### 2. NEXT_PUBLIC_API_BASE_URL
@@ -320,9 +321,10 @@ docker compose logs frontend
 # 查看 MySQL 日志
 docker compose logs mysql
 
-# 删除数据卷重新初始化（注意：会丢失所有数据）
+# 生产环境不要用 down -v；它会删除 MySQL、Redis 和 Elasticsearch 数据卷
+# 只有在明确要丢弃本地数据并重新初始化时才执行：
 docker compose down -v
-docker compose up -d
+docker compose up -d --build
 ```
 
 ### 5. AI 功能不可用
@@ -367,15 +369,40 @@ environment:
 
 ### 3. 备份策略
 
-```bash
-# 备份 MySQL 数据
-docker exec leego-mysql mysqldump -u root -p1234 leego > backup.sql
+Compose 会通过 `mysql-backup` 服务每天创建一个压缩的 MySQL 逻辑备份，
+默认保留 7 天，文件写入宿主机的 `./backups/mysql` 目录。
 
-# 备份 Redis 数据
-docker exec leego-redis redis-cli -a 123456 BGSAVE
+```bash
+# 查看备份服务状态和日志
+docker compose ps mysql-backup
+docker compose logs --tail=100 mysql-backup
+
+# 手动创建一次 MySQL 备份
+docker compose exec mysql-backup /bin/sh -c \
+  'mysqldump --host=mysql --user=root --single-transaction --routines --events --triggers --hex-blob "$MYSQL_DATABASE" | gzip > /backups/manual_$(date +%Y%m%d_%H%M%S).sql.gz'
+
+# 从备份恢复（先确认目标数据库和备份文件）
+gunzip -c ./backups/mysql/leego_YYYYMMDD_HHMMSS.sql.gz | \
+  docker compose exec -T mysql sh -c \
+  'mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
 ```
 
-### 4. 监控和日志
+Docker volume 只提供本机持久化，不等于备份。上线后应把 `./backups/mysql` 定期复制到另一台机器或对象存储，
+并至少做一次恢复演练。
+
+### 4. 更新与数据安全
+
+拉取代码并更新服务时使用：
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=100 backend
+```
+
+不要把 `docker compose down -v` 用作日常更新命令；它会删除数据卷。
+
+### 5. 监控和日志
 
 ```bash
 # 实时查看日志

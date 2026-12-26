@@ -1,6 +1,7 @@
 package com.leego.controller;
 
 import com.leego.dto.AISearchRequest;
+import com.leego.analysis.observability.AnalysisLogContext;
 import com.leego.dto.ProductAnalyzeRequest;
 import com.leego.records.AISearchResult;
 import com.leego.records.ProductAnalyzeVO;
@@ -153,6 +154,12 @@ public class AIShopSearchController {
     public SseEmitter analyze(
             @Valid @RequestBody ProductAnalyzeRequest request,
             HttpServletRequest httpRequest) {
+        try (AnalysisLogContext ignored = AnalysisLogContext.open(request.getProductId())) {
+            return analyzeWithContext(request, httpRequest);
+        }
+    }
+
+    private SseEmitter analyzeWithContext(ProductAnalyzeRequest request, HttpServletRequest httpRequest) {
         SseEmitter emitter = new SseEmitter(180_000L);
         AtomicBoolean clientClosed = new AtomicBoolean(false);
         Long userId = (Long) httpRequest.getAttribute("userId");
@@ -179,7 +186,7 @@ public class AIShopSearchController {
         Future<?> future ;
 
         try {
-            future=analysisExecutor.submit(() -> {
+            future=analysisExecutor.submit(AnalysisLogContext.wrap(() -> {
                 try {
                     if (!sendAnalysisStatus(emitter, clientClosed, "context", "正在读取商品信息与搜索条件")) {
                         return;
@@ -218,24 +225,26 @@ public class AIShopSearchController {
                     sendAnalysisError(emitter, 500, "商品分析服务调用失败，请稍后再试");
                 }
 
-            });
+            }));
         } catch (RejectedExecutionException e) {
+            log.warn("event=analysis.sse.rejected reason=queue-full");
             sendAnalysisError(emitter,429,"当前分析任务较多，请稍后再试");
             return  emitter;
         }
 
 
-        emitter.onTimeout(() -> {
+        emitter.onTimeout(AnalysisLogContext.wrap(() -> {
             clientClosed.set(true);
             future.cancel(true);
+            log.warn("event=analysis.sse.timeout");
             completeQuietly(emitter);
-        });
-        emitter.onError(error -> {
+        }));
+        emitter.onError(AnalysisLogContext.wrap(error -> {
             // 浏览器关闭、刷新或前端 abort 都会走到这里，属于正常断开，不按服务端故障处理。
             clientClosed.set(true);
             future.cancel(true);
             log.debug("商品分析 SSE 连接已断开: productId={}", request.getProductId(), error);
-        });
+        }));
 
         return emitter;
     }
